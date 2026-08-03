@@ -63,3 +63,41 @@ AND weather_station_id = '108'
 강수량과 적설량의 NULL은 임의로 0으로 바꾸지 않습니다. `weather_condition`은 코드 의미표가 확인되기 전까지 모델 입력에서 제외합니다.
 
 현재 mart는 과거 관측 날씨이므로 회고 분석과 학습에 사용합니다. 미래 수요를 운영 환경에서 예측하려면 예측 시점에 실제로 제공됐던 예보 날씨가 별도로 필요합니다.
+
+## 서울 시간별 예보 날씨
+
+운영 예측용 날씨는 `mart.seoul_weather_forecast_hourly`을 사용합니다. 관측 날씨 테이블과 달리 예보가 발표된 시각과 예보 대상 시각을 함께 보존합니다.
+
+| 컬럼 | 설명 |
+| --- | --- |
+| `forecast_issued_at` | 예보가 발표된 시각 |
+| `forecast_at` | 예보가 대상으로 하는 미래 시각 |
+| `grid_x`, `grid_y` | 예보 지점 격자 좌표 |
+| `temperature_c` | 예보 기온(섭씨) |
+| `precipitation_mm` | 예보 강수량(mm) |
+| `precipitation_probability_pct` | 강수확률(%) |
+| `humidity_pct` | 예보 상대습도(%) |
+| `wind_speed_mps` | 예보 풍속(m/s) |
+| `snowfall_cm` | 예보 적설량(cm) |
+| `sky_condition_code` | 하늘 상태 원본 코드 |
+| `precipitation_type_code` | 강수 형태 원본 코드 |
+
+같은 `forecast_at`에 여러 발표판이 존재할 수 있습니다. 모델 예측에는 `prediction_issued_at` 이후에 발표된 예보를 사용하지 않고, 그 이전에 확인 가능했던 가장 최신 발표판만 선택합니다.
+
+```sql
+SELECT DISTINCT ON (forecast_at, grid_x, grid_y)
+    *
+FROM mart.seoul_weather_forecast_hourly
+WHERE forecast_issued_at <= :prediction_issued_at
+  AND forecast_at >= :start_at
+  AND forecast_at < :end_at
+  AND grid_x = :grid_x
+  AND grid_y = :grid_y
+ORDER BY
+    forecast_at,
+    grid_x,
+    grid_y,
+    forecast_issued_at DESC;
+```
+
+강수량과 적설량의 NULL은 임의로 0으로 바꾸지 않습니다. 원본 상태 코드의 의미가 확인되지 않은 경우 모델 입력에서 제외합니다. 현재 API 인증과 과거 발표판 backfill 전이라 테이블은 비어 있으며, 0건을 맑은 날 또는 수요 0으로 해석하지 않습니다.
