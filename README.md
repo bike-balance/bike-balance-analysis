@@ -14,6 +14,7 @@
 - 관측일 기준 시간대·요일 평균 수요와 대여소별 순증감 후보 분석
 - 평일 출근·퇴근 시간의 대여소별 유출·유입 압력과 반복 비율 분석
 - 월별 데이터 적재율과 대여소 불균형 후보의 순위 안정성 분석
+- 상위 활동 대여소 200곳의 시간 수요 예측 기준선과 시간 순서 기반 평가
 - 분석 결과를 저장할 `reports/` 폴더
 
 현재 기준 조회 테이블은 `mart.station_demand_5min`입니다. 이 테이블은 대여소별 5분 단위 대여·반납 건수를 제공하며, 과거 분석과 예측 학습에 사용합니다. 서울시 원본 데이터는 약 5일 지연되어 제공됩니다.
@@ -28,14 +29,17 @@ bike-balance-analysis/
 │  ├─ 01_demand_data_quality.ipynb
 │  ├─ 02_demand_patterns.ipynb
 │  ├─ 03_station_imbalance_patterns.ipynb
-│  └─ 04_station_imbalance_stability.ipynb
+│  ├─ 04_station_imbalance_stability.ipynb
+│  └─ 05_hourly_demand_baseline.ipynb
 ├─ reports/
 ├─ src/
 │  ├─ config/
 │  │  └─ settings.py
-│  └─ data/
-│     ├─ demand_reader.py
-│     └─ postgres_reader.py
+│  ├─ data/
+│  │  ├─ demand_reader.py
+│  │  └─ postgres_reader.py
+│  └─ models/
+│     └─ baseline.py
 ├─ .env.example
 ├─ .gitignore
 ├─ requirements.txt
@@ -75,6 +79,7 @@ jupyter lab
 2. `notebooks/02_demand_patterns.ipynb`
 3. `notebooks/03_station_imbalance_patterns.ipynb`
 4. `notebooks/04_station_imbalance_stability.ipynb`
+5. `notebooks/05_hourly_demand_baseline.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -84,10 +89,12 @@ jupyter lab
 
 서울시 원본 ZIP은 예정된 날짜보다 늦게 공개될 수 있습니다. 분석 전 `mart.station_demand_5min`의 최신 `demand_at`과 날짜별 적재 여부를 확인하고, 적재되지 않은 날짜를 수요 0으로 채우지 않습니다. 월별 안정성 분석은 달력 날짜 대비 관측 날짜가 80% 이상인 달만 기본 비교 대상으로 사용합니다.
 
+시간 수요 기준선은 학습 기간 활동량 상위 200개 대여소를 대상으로 평가합니다. 원본이 정상 적재된 날짜만 24시간 격자로 확장하며, 그 안에서 기록이 없는 대여소·시간만 실제 수요 0으로 처리합니다. 최근 정상 월을 테스트 기간으로 분리해 미래 수요가 학습 데이터에 섞이지 않도록 합니다.
+
 ## 향후 분석 단계
 
-1. 날씨 없이 시간·요일·월 정보만 사용하는 예측 기준선과 시간 순서 기반 검증 방식을 만듭니다.
+1. 기준선과 동일한 시간 분할로 시간·요일·월 변수를 학습하는 첫 모델을 만듭니다.
 2. 비, 기온, 습도 같은 날씨 데이터를 결합해 영향도를 검증합니다.
-3. 날씨가 없는 기준 모델과 날씨를 포함한 모델을 비교합니다.
+3. 기준선, 날씨 없는 학습 모델, 날씨 포함 모델의 성능을 비교합니다.
 4. 분석 결과를 리포트와 시각화로 정리합니다.
-5. 검증된 변수를 예측 모델의 입력값으로 연결합니다.
+5. 검증된 변수를 운영 예측 모델의 입력값으로 연결합니다.

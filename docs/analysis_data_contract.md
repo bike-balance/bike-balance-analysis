@@ -27,3 +27,13 @@
 - 분석 기간의 시작·종료 시각과 대여소 수를 확인합니다.
 - 음수 승객 수, 필수 ID·시간 결측, 원본 중복은 파이프라인 staging에서 검증됩니다.
 - 파이프라인의 `sql/checks/002_bike_trip_od_quality_checks.sql` 결과를 함께 확인합니다.
+
+서울시 원본 ZIP은 예정일보다 늦게 공개될 수 있으므로 실행일 기준 5일 전 데이터가 항상 존재한다고 가정하지 않습니다. 특정 날짜가 mart에 없으면 수요 0이 아니라 원본 미공개 또는 적재 대기 상태일 수 있습니다.
+
+분석 시작 전 실제 최신 적재 날짜를 확인합니다.
+
+```sql
+SELECT
+    MAX(demand_at)::DATE AS latest_data_date
+FROM mart.station_demand_5min;
+```

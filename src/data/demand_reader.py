@@ -429,6 +429,108 @@ def read_station_hourly_imbalance(
     )
 
 
+def read_top_station_activity(
+    start_at: datetime,
+    end_at: datetime,
+    limit: int = 200,
+) -> pd.DataFrame:
+    _validate_date_range(start_at, end_at)
+    _validate_limit(limit)
+
+    query = text(
+        """
+        SELECT
+            station_id,
+            COALESCE(MAX(station_name), station_id) AS station_name,
+            SUM(rental_count + return_count) AS total_activity_count
+        FROM mart.station_demand_5min
+        WHERE demand_at >= :start_at
+          AND demand_at < :end_at
+          AND BTRIM(station_id) NOT IN ('', 'X')
+        GROUP BY station_id
+        ORDER BY total_activity_count DESC, station_id
+        LIMIT :limit
+        """
+    )
+    return _read_dataframe(
+        query,
+        {"start_at": start_at, "end_at": end_at, "limit": limit},
+    )
+
+
+def read_station_hourly_demand_series(
+    start_at: datetime,
+    end_at: datetime,
+    station_ids: Sequence[str],
+) -> pd.DataFrame:
+    _validate_date_range(start_at, end_at)
+    normalized_station_ids = _normalize_station_ids(station_ids)
+
+    query = text(
+        """
+        WITH complete_dates AS (
+            SELECT demand_at::DATE AS demand_date
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :start_at
+              AND demand_at < :end_at
+            GROUP BY demand_at::DATE
+            HAVING COUNT(DISTINCT demand_at) = 288
+        ),
+        station_names AS (
+            SELECT
+                station_id,
+                COALESCE(MAX(station_name), station_id) AS station_name
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :start_at
+              AND demand_at < :end_at
+              AND station_id IN :station_ids
+            GROUP BY station_id
+        ),
+        hourly_demand AS (
+            SELECT
+                station_id,
+                DATE_TRUNC('hour', demand_at) AS demand_at,
+                SUM(rental_count) AS rental_count,
+                SUM(return_count) AS return_count
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :start_at
+              AND demand_at < :end_at
+              AND station_id IN :station_ids
+            GROUP BY station_id, DATE_TRUNC('hour', demand_at)
+        ),
+        hourly_grid AS (
+            SELECT
+                station_names.station_id,
+                station_names.station_name,
+                complete_dates.demand_date
+                    + MAKE_INTERVAL(hours => hours.hour_of_day) AS demand_at
+            FROM station_names
+            CROSS JOIN complete_dates
+            CROSS JOIN GENERATE_SERIES(0, 23) AS hours(hour_of_day)
+        )
+        SELECT
+            hourly_grid.station_id,
+            hourly_grid.station_name,
+            hourly_grid.demand_at,
+            COALESCE(hourly_demand.rental_count, 0)::BIGINT AS rental_count,
+            COALESCE(hourly_demand.return_count, 0)::BIGINT AS return_count
+        FROM hourly_grid
+        LEFT JOIN hourly_demand
+          ON hourly_grid.station_id = hourly_demand.station_id
+         AND hourly_grid.demand_at = hourly_demand.demand_at
+        ORDER BY hourly_grid.demand_at, hourly_grid.station_id
+        """
+    ).bindparams(bindparam("station_ids", expanding=True))
+    return _read_dataframe(
+        query,
+        {
+            "start_at": start_at,
+            "end_at": end_at,
+            "station_ids": normalized_station_ids,
+        },
+    )
+
+
 def _read_dataframe(query, parameters: Mapping[str, Any]) -> pd.DataFrame:
     try:
         with create_database_engine().connect() as connection:
