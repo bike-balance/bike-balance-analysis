@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+import numpy as np
+import pandas as pd
+from sklearn.ensemble import HistGradientBoostingRegressor
+
+
+TARGET_COLUMNS = ("rental_count", "return_count")
+LAG_COLUMNS = (
+    "same_week_rental_prediction",
+    "same_week_return_prediction",
+)
+FEATURE_COLUMNS = (
+    "station_code",
+    "hour_of_day",
+    "weekday_number",
+    "days_since_training_start",
+    "day_of_year_sin",
+    "day_of_year_cos",
+    *LAG_COLUMNS,
+)
+
+
+@dataclass
+class HourlyDemandModels:
+    station_categories: tuple[str, ...]
+    training_start: datetime
+    rental_model: HistGradientBoostingRegressor
+    return_model: HistGradientBoostingRegressor
+    training_row_count: int
+
+
+def fit_hourly_demand_models(
+    training_frame: pd.DataFrame,
+    random_state: int = 42,
+) -> HourlyDemandModels:
+    _require_columns(
+        training_frame,
+        {"station_id", "demand_at", *TARGET_COLUMNS, *LAG_COLUMNS},
+    )
+
+    prepared = training_frame.dropna(subset=[*TARGET_COLUMNS, *LAG_COLUMNS]).copy()
+    if prepared.empty:
+        raise ValueError("No complete rows are available for model training.")
+
+    station_categories = tuple(sorted(prepared["station_id"].unique()))
+    if len(station_categories) > 255:
+        raise ValueError(
+            "This first model supports at most 255 station categories. "
+            "Reduce the station set before training."
+        )
+
+    training_start = pd.to_datetime(prepared["demand_at"]).min().to_pydatetime()
+    features = _build_features(prepared, station_categories, training_start)
+    model_parameters = {
+        "loss": "poisson",
+        "learning_rate": 0.08,
+        "max_iter": 150,
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 100,
+        "l2_regularization": 1.0,
+        "categorical_features": [
+            "station_code",
+            "hour_of_day",
+            "weekday_number",
+        ],
+        "early_stopping": False,
+        "random_state": random_state,
+    }
+
+    rental_model = HistGradientBoostingRegressor(**model_parameters)
+    return_model = HistGradientBoostingRegressor(**model_parameters)
+    rental_model.fit(features, prepared["rental_count"])
+    return_model.fit(features, prepared["return_count"])
+
+    return HourlyDemandModels(
+        station_categories=station_categories,
+        training_start=training_start,
+        rental_model=rental_model,
+        return_model=return_model,
+        training_row_count=len(prepared),
+    )
+
+
+def add_hourly_model_predictions(
+    frame: pd.DataFrame,
+    models: HourlyDemandModels,
+) -> pd.DataFrame:
+    _require_columns(frame, {"station_id", "demand_at", *LAG_COLUMNS})
+    features = _build_features(
+        frame,
+        models.station_categories,
+        models.training_start,
+    )
+
+    predicted = frame.copy()
+    predicted["model_rental_prediction"] = np.clip(
+        models.rental_model.predict(features),
+        a_min=0,
+        a_max=None,
+    )
+    predicted["model_return_prediction"] = np.clip(
+        models.return_model.predict(features),
+        a_min=0,
+        a_max=None,
+    )
+    return predicted
+
+
+def build_hourly_model_features(
+    frame: pd.DataFrame,
+    models: HourlyDemandModels,
+) -> pd.DataFrame:
+    _require_columns(frame, {"station_id", "demand_at", *LAG_COLUMNS})
+    return _build_features(
+        frame,
+        models.station_categories,
+        models.training_start,
+    )
+
+
+def _build_features(
+    frame: pd.DataFrame,
+    station_categories: tuple[str, ...],
+    training_start: datetime,
+) -> pd.DataFrame:
+    demand_at = pd.to_datetime(frame["demand_at"])
+    station_code = pd.Categorical(
+        frame["station_id"],
+        categories=station_categories,
+    )
+    if station_code.isna().any():
+        unknown_stations = sorted(
+            frame.loc[station_code.isna(), "station_id"].unique()
+        )
+        raise ValueError(f"Unknown station IDs: {unknown_stations[:5]}")
+
+    day_of_year = demand_at.dt.dayofyear
+    features = pd.DataFrame(
+        {
+            "station_code": station_code,
+            "hour_of_day": pd.Categorical(
+                demand_at.dt.hour,
+                categories=range(24),
+            ),
+            "weekday_number": pd.Categorical(
+                demand_at.dt.isocalendar().day.astype(int),
+                categories=range(1, 8),
+            ),
+            "days_since_training_start": (
+                demand_at - pd.Timestamp(training_start)
+            ).dt.total_seconds()
+            / 86_400,
+            "day_of_year_sin": np.sin(2 * np.pi * day_of_year / 365.25),
+            "day_of_year_cos": np.cos(2 * np.pi * day_of_year / 365.25),
+            "same_week_rental_prediction": frame[
+                "same_week_rental_prediction"
+            ].astype(float),
+            "same_week_return_prediction": frame[
+                "same_week_return_prediction"
+            ].astype(float),
+        },
+        index=frame.index,
+    )
+    return features.loc[:, FEATURE_COLUMNS]
+
+
+def _require_columns(frame: pd.DataFrame, required_columns: set[str]) -> None:
+    missing_columns = required_columns.difference(frame.columns)
+    if missing_columns:
+        missing = ", ".join(sorted(missing_columns))
+        raise ValueError(f"Required columns are missing: {missing}")
