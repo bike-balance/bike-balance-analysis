@@ -22,11 +22,28 @@ FEATURE_COLUMNS = (
     "day_of_year_cos",
     *LAG_COLUMNS,
 )
+WEATHER_COLUMNS = (
+    "temperature_c",
+    "precipitation_mm",
+    "humidity_pct",
+    "wind_speed_mps",
+    "snowfall_cm",
+)
 
 
 @dataclass
 class HourlyDemandModels:
     station_categories: tuple[str, ...]
+    training_start: datetime
+    rental_model: HistGradientBoostingRegressor
+    return_model: HistGradientBoostingRegressor
+    training_row_count: int
+
+
+@dataclass
+class WeatherHourlyDemandModels:
+    station_categories: tuple[str, ...]
+    weather_feature_columns: tuple[str, ...]
     training_start: datetime
     rental_model: HistGradientBoostingRegressor
     return_model: HistGradientBoostingRegressor
@@ -110,6 +127,121 @@ def add_hourly_model_predictions(
     return predicted
 
 
+def fit_weather_hourly_demand_models(
+    training_frame: pd.DataFrame,
+    random_state: int = 42,
+) -> WeatherHourlyDemandModels:
+    _require_columns(
+        training_frame,
+        {
+            "station_id",
+            "demand_at",
+            *TARGET_COLUMNS,
+            *LAG_COLUMNS,
+            *WEATHER_COLUMNS,
+        },
+    )
+
+    prepared = training_frame.dropna(subset=[*TARGET_COLUMNS, *LAG_COLUMNS]).copy()
+    if prepared.empty:
+        raise ValueError("No complete rows are available for weather model training.")
+
+    station_categories = tuple(sorted(prepared["station_id"].unique()))
+    if len(station_categories) > 255:
+        raise ValueError(
+            "This weather model supports at most 255 station categories. "
+            "Reduce the station set before training."
+        )
+
+    weather_feature_columns = tuple(
+        column for column in WEATHER_COLUMNS if prepared[column].notna().any()
+    )
+    if not weather_feature_columns:
+        raise ValueError("At least one weather feature must contain a value.")
+
+    training_start = pd.to_datetime(prepared["demand_at"]).min().to_pydatetime()
+    features = _build_weather_features(
+        prepared,
+        station_categories,
+        training_start,
+        weather_feature_columns,
+    )
+    model_parameters = {
+        "loss": "poisson",
+        "learning_rate": 0.08,
+        "max_iter": 150,
+        "max_leaf_nodes": 31,
+        "min_samples_leaf": 100,
+        "l2_regularization": 1.0,
+        "categorical_features": [
+            "station_code",
+            "hour_of_day",
+            "weekday_number",
+        ],
+        "early_stopping": False,
+        "random_state": random_state,
+    }
+
+    rental_model = HistGradientBoostingRegressor(**model_parameters)
+    return_model = HistGradientBoostingRegressor(**model_parameters)
+    rental_model.fit(features, prepared["rental_count"])
+    return_model.fit(features, prepared["return_count"])
+
+    return WeatherHourlyDemandModels(
+        station_categories=station_categories,
+        weather_feature_columns=weather_feature_columns,
+        training_start=training_start,
+        rental_model=rental_model,
+        return_model=return_model,
+        training_row_count=len(prepared),
+    )
+
+
+def add_weather_model_predictions(
+    frame: pd.DataFrame,
+    models: WeatherHourlyDemandModels,
+) -> pd.DataFrame:
+    _require_columns(
+        frame,
+        {"station_id", "demand_at", *LAG_COLUMNS, *WEATHER_COLUMNS},
+    )
+    features = _build_weather_features(
+        frame,
+        models.station_categories,
+        models.training_start,
+        models.weather_feature_columns,
+    )
+
+    predicted = frame.copy()
+    predicted["weather_model_rental_prediction"] = np.clip(
+        models.rental_model.predict(features),
+        a_min=0,
+        a_max=None,
+    )
+    predicted["weather_model_return_prediction"] = np.clip(
+        models.return_model.predict(features),
+        a_min=0,
+        a_max=None,
+    )
+    return predicted
+
+
+def build_weather_model_features(
+    frame: pd.DataFrame,
+    models: WeatherHourlyDemandModels,
+) -> pd.DataFrame:
+    _require_columns(
+        frame,
+        {"station_id", "demand_at", *LAG_COLUMNS, *models.weather_feature_columns},
+    )
+    return _build_weather_features(
+        frame,
+        models.station_categories,
+        models.training_start,
+        models.weather_feature_columns,
+    )
+
+
 def build_hourly_model_features(
     frame: pd.DataFrame,
     models: HourlyDemandModels,
@@ -166,6 +298,21 @@ def _build_features(
         index=frame.index,
     )
     return features.loc[:, FEATURE_COLUMNS]
+
+
+def _build_weather_features(
+    frame: pd.DataFrame,
+    station_categories: tuple[str, ...],
+    training_start: datetime,
+    weather_feature_columns: tuple[str, ...],
+) -> pd.DataFrame:
+    features = _build_features(frame, station_categories, training_start)
+    for weather_column in weather_feature_columns:
+        features[weather_column] = pd.to_numeric(
+            frame[weather_column],
+            errors="coerce",
+        )
+    return features.loc[:, (*FEATURE_COLUMNS, *weather_feature_columns)]
 
 
 def _require_columns(frame: pd.DataFrame, required_columns: set[str]) -> None:

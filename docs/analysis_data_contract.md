@@ -37,3 +37,29 @@ SELECT
     MAX(demand_at)::DATE AS latest_data_date
 FROM mart.station_demand_5min;
 ```
+
+## 서울 시간별 관측 날씨
+
+과거 날씨 결합 분석은 `mart.seoul_weather_hourly`을 사용합니다. 현재 기준 관측 지점은 서울 `108`입니다.
+
+| 컬럼 | 설명 |
+| --- | --- |
+| `weather_at` | Asia/Seoul 기준 시간 단위 관측 시각 |
+| `weather_station_id` | 기상 관측 지점 ID |
+| `temperature_c` | 기온(섭씨) |
+| `precipitation_mm` | 시간 강수량(mm) |
+| `humidity_pct` | 상대습도(%) |
+| `wind_speed_mps` | 풍속(m/s) |
+| `snowfall_cm` | 적설량(cm) |
+| `weather_condition` | 원본 날씨 상태 코드 |
+
+수요 데이터와 다음 조건으로 결합합니다.
+
+```sql
+DATE_TRUNC('hour', demand_at) = weather_at
+AND weather_station_id = '108'
+```
+
+강수량과 적설량의 NULL은 임의로 0으로 바꾸지 않습니다. `weather_condition`은 코드 의미표가 확인되기 전까지 모델 입력에서 제외합니다.
+
+현재 mart는 과거 관측 날씨이므로 회고 분석과 학습에 사용합니다. 미래 수요를 운영 환경에서 예측하려면 예측 시점에 실제로 제공됐던 예보 날씨가 별도로 필요합니다.

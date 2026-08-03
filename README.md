@@ -17,6 +17,7 @@
 - 상위 활동 대여소 200곳의 시간 수요 예측 기준선과 시간 순서 기반 평가
 - 대여소·시간·요일·7일 전 수요를 사용하는 날씨 없는 첫 학습 모델
 - 고정 대여소 200곳을 대상으로 한 3~6월 walk-forward 안정성 검증
+- 서울 108 시간별 관측 날씨 결합과 날씨 모델 walk-forward 비교
 - 분석 결과를 저장할 `reports/` 폴더
 
 현재 기준 조회 테이블은 `mart.station_demand_5min`입니다. 이 테이블은 대여소별 5분 단위 대여·반납 건수를 제공하며, 과거 분석과 예측 학습에 사용합니다. 서울시 원본 데이터는 약 5일 지연되어 제공됩니다.
@@ -34,14 +35,16 @@ bike-balance-analysis/
 │  ├─ 04_station_imbalance_stability.ipynb
 │  ├─ 05_hourly_demand_baseline.ipynb
 │  ├─ 06_hourly_demand_model.ipynb
-│  └─ 07_hourly_demand_walk_forward.ipynb
+│  ├─ 07_hourly_demand_walk_forward.ipynb
+│  └─ 08_weather_model_comparison.ipynb
 ├─ reports/
 ├─ src/
 │  ├─ config/
 │  │  └─ settings.py
 │  ├─ data/
 │  │  ├─ demand_reader.py
-│  │  └─ postgres_reader.py
+│  │  ├─ postgres_reader.py
+│  │  └─ weather_reader.py
 │  └─ models/
 │     ├─ baseline.py
 │     └─ hourly_demand_model.py
@@ -87,6 +90,7 @@ jupyter lab
 5. `notebooks/05_hourly_demand_baseline.ipynb`
 6. `notebooks/06_hourly_demand_model.ipynb`
 7. `notebooks/07_hourly_demand_walk_forward.ipynb`
+8. `notebooks/08_weather_model_comparison.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -102,10 +106,12 @@ jupyter lab
 
 Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳을 유지합니다. 3월부터 6월까지 매달 테스트 월 이전 데이터로 모델을 다시 학습하며, 모델과 기준선은 7일 전 수요가 존재하는 동일한 행에서 비교합니다.
 
+날씨 결합 분석은 `mart.seoul_weather_hourly`의 서울 108 관측값을 사용합니다. 강수량과 적설량 NULL은 0으로 채우지 않으며, 의미표가 없는 날씨 상태 코드는 모델에서 제외합니다. 관측 날씨를 사용한 결과는 회고적 성능이므로 운영 예측에는 예측 시점에 제공되는 예보 날씨가 필요합니다.
+
 ## 향후 분석 단계
 
-1. 분석에 필요한 시간 단위 날씨 데이터 계약을 정하고 파이프라인 적재를 요청합니다.
-2. 비, 기온, 습도 같은 날씨 데이터를 결합해 영향도를 검증합니다.
-3. 기준선, 날씨 없는 학습 모델, 날씨 포함 모델의 성능을 비교합니다.
+1. 운영 예측 시점에 사용할 시간 단위 예보 날씨 데이터 계약을 설계합니다.
+2. 예보 날씨의 발표 시각과 대상 시각을 구분해 시간 누수를 방지합니다.
+3. 관측 날씨 모델과 예보 날씨 모델의 성능 차이를 확인합니다.
 4. 분석 결과를 리포트와 시각화로 정리합니다.
 5. 검증된 변수를 운영 예측 모델의 입력값으로 연결합니다.
