@@ -16,6 +16,7 @@
 - 월별 데이터 적재율과 대여소 불균형 후보의 순위 안정성 분석
 - 상위 활동 대여소 200곳의 시간 수요 예측 기준선과 시간 순서 기반 평가
 - 대여소·시간·요일·7일 전 수요를 사용하는 날씨 없는 첫 학습 모델
+- 고정 대여소 200곳을 대상으로 한 3~6월 walk-forward 안정성 검증
 - 분석 결과를 저장할 `reports/` 폴더
 
 현재 기준 조회 테이블은 `mart.station_demand_5min`입니다. 이 테이블은 대여소별 5분 단위 대여·반납 건수를 제공하며, 과거 분석과 예측 학습에 사용합니다. 서울시 원본 데이터는 약 5일 지연되어 제공됩니다.
@@ -32,7 +33,8 @@ bike-balance-analysis/
 │  ├─ 03_station_imbalance_patterns.ipynb
 │  ├─ 04_station_imbalance_stability.ipynb
 │  ├─ 05_hourly_demand_baseline.ipynb
-│  └─ 06_hourly_demand_model.ipynb
+│  ├─ 06_hourly_demand_model.ipynb
+│  └─ 07_hourly_demand_walk_forward.ipynb
 ├─ reports/
 ├─ src/
 │  ├─ config/
@@ -84,6 +86,7 @@ jupyter lab
 4. `notebooks/04_station_imbalance_stability.ipynb`
 5. `notebooks/05_hourly_demand_baseline.ipynb`
 6. `notebooks/06_hourly_demand_model.ipynb`
+7. `notebooks/07_hourly_demand_walk_forward.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -97,9 +100,11 @@ jupyter lab
 
 첫 학습 모델은 `HistGradientBoostingRegressor`를 사용합니다. 대여소, 시간, 요일, 계절 흐름과 각 예측 시점에 이미 확인 가능한 7일 전 대여·반납 수요를 입력값으로 사용하며, 대여와 반납을 별도로 예측합니다.
 
+Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳을 유지합니다. 3월부터 6월까지 매달 테스트 월 이전 데이터로 모델을 다시 학습하며, 모델과 기준선은 7일 전 수요가 존재하는 동일한 행에서 비교합니다.
+
 ## 향후 분석 단계
 
-1. 여러 월을 시간 순서대로 평가하는 walk-forward 검증으로 모델의 안정성을 확인합니다.
+1. 분석에 필요한 시간 단위 날씨 데이터 계약을 정하고 파이프라인 적재를 요청합니다.
 2. 비, 기온, 습도 같은 날씨 데이터를 결합해 영향도를 검증합니다.
 3. 기준선, 날씨 없는 학습 모델, 날씨 포함 모델의 성능을 비교합니다.
 4. 분석 결과를 리포트와 시각화로 정리합니다.
