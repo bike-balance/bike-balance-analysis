@@ -12,6 +12,7 @@
 - 5분 수요 mart 조회 함수
 - 전체 적재 기간의 중복, 결측, 음수 값, 날짜 누락을 확인하는 Jupyter Notebook
 - 관측일 기준 시간대·요일 평균 수요와 대여소별 순증감 후보 분석
+- 평일 출근·퇴근 시간의 대여소별 유출·유입 압력과 반복 비율 분석
 - 분석 결과를 저장할 `reports/` 폴더
 
 현재 기준 조회 테이블은 `mart.station_demand_5min`입니다. 이 테이블은 대여소별 5분 단위 대여·반납 건수를 제공하며, 과거 분석과 예측 학습에 사용합니다. 서울시 원본 데이터는 약 5일 지연되어 제공됩니다.
@@ -24,7 +25,8 @@ bike-balance-analysis/
 │  └─ analysis_data_contract.md
 ├─ notebooks/
 │  ├─ 01_demand_data_quality.ipynb
-│  └─ 02_demand_patterns.ipynb
+│  ├─ 02_demand_patterns.ipynb
+│  └─ 03_station_imbalance_patterns.ipynb
 ├─ reports/
 ├─ src/
 │  ├─ config/
@@ -69,6 +71,7 @@ jupyter lab
 
 1. `notebooks/01_demand_data_quality.ipynb`
 2. `notebooks/02_demand_patterns.ipynb`
+3. `notebooks/03_station_imbalance_patterns.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -78,8 +81,8 @@ jupyter lab
 
 ## 향후 분석 단계
 
-1. 월별 추세와 계절성을 분석합니다.
-2. 시간대별 대여소 순증감이 반복되는지 확인합니다.
-3. 비, 기온, 습도 같은 날씨 데이터를 결합해 영향도를 검증합니다.
+1. 월별로 대여소 불균형 후보 순위가 안정적인지 검증합니다.
+2. 비, 기온, 습도 같은 날씨 데이터를 결합해 영향도를 검증합니다.
+3. 날씨가 없는 기준 모델과 날씨를 포함한 모델을 비교합니다.
 4. 분석 결과를 리포트와 시각화로 정리합니다.
 5. 검증된 변수를 예측 모델의 입력값으로 연결합니다.

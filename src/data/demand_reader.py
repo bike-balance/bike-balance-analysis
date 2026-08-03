@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal, Mapping
+from typing import Any, Literal, Mapping, Sequence
 
 import pandas as pd
-from sqlalchemy import text
+from sqlalchemy import bindparam, text
 from sqlalchemy.exc import SQLAlchemyError
 
 from src.data.postgres_reader import create_database_engine
@@ -248,6 +248,116 @@ def read_station_net_change_candidates(
     )
 
 
+def read_station_period_imbalance(
+    start_at: datetime,
+    end_at: datetime,
+    start_hour: int,
+    end_hour: int,
+    day_type: Literal["all", "weekday", "weekend"] = "weekday",
+    min_observed_days: int = 10,
+) -> pd.DataFrame:
+    _validate_date_range(start_at, end_at)
+    _validate_hour_window(start_hour, end_hour)
+    _validate_min_observed_days(min_observed_days)
+    day_filter = _resolve_day_type_filter(day_type)
+
+    query = text(
+        f"""
+        WITH daily_station AS (
+            SELECT
+                demand_at::DATE AS demand_date,
+                station_id,
+                MAX(station_name) AS station_name,
+                SUM(rental_count) AS rental_count,
+                SUM(return_count) AS return_count,
+                SUM(net_bike_change) AS net_bike_change
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :start_at
+              AND demand_at < :end_at
+              AND EXTRACT(HOUR FROM demand_at) >= :start_hour
+              AND EXTRACT(HOUR FROM demand_at) < :end_hour
+              AND {day_filter}
+              AND BTRIM(station_id) NOT IN ('', 'X')
+            GROUP BY demand_at::DATE, station_id
+        )
+        SELECT
+            station_id,
+            COALESCE(MAX(station_name), station_id) AS station_name,
+            AVG(rental_count)::DOUBLE PRECISION AS average_rental_count,
+            AVG(return_count)::DOUBLE PRECISION AS average_return_count,
+            AVG(net_bike_change)::DOUBLE PRECISION AS average_net_bike_change,
+            SUM(net_bike_change) AS total_net_bike_change,
+            SUM(rental_count + return_count) AS total_activity_count,
+            COUNT(*) AS observed_day_count,
+            COUNT(*) FILTER (WHERE net_bike_change < 0)::DOUBLE PRECISION
+                / COUNT(*) AS outflow_day_ratio,
+            COUNT(*) FILTER (WHERE net_bike_change > 0)::DOUBLE PRECISION
+                / COUNT(*) AS inflow_day_ratio
+        FROM daily_station
+        GROUP BY station_id
+        HAVING COUNT(*) >= :min_observed_days
+        ORDER BY ABS(AVG(net_bike_change)) DESC, total_activity_count DESC
+        """
+    )
+    return _read_dataframe(
+        query,
+        {
+            "start_at": start_at,
+            "end_at": end_at,
+            "start_hour": start_hour,
+            "end_hour": end_hour,
+            "min_observed_days": min_observed_days,
+        },
+    )
+
+
+def read_station_hourly_imbalance(
+    start_at: datetime,
+    end_at: datetime,
+    station_ids: Sequence[str],
+    day_type: Literal["all", "weekday", "weekend"] = "weekday",
+) -> pd.DataFrame:
+    _validate_date_range(start_at, end_at)
+    normalized_station_ids = _normalize_station_ids(station_ids)
+    day_filter = _resolve_day_type_filter(day_type)
+
+    query = text(
+        f"""
+        WITH daily_hourly AS (
+            SELECT
+                demand_at::DATE AS demand_date,
+                EXTRACT(HOUR FROM demand_at)::INTEGER AS hour_of_day,
+                station_id,
+                MAX(station_name) AS station_name,
+                SUM(net_bike_change) AS net_bike_change
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :start_at
+              AND demand_at < :end_at
+              AND station_id IN :station_ids
+              AND {day_filter}
+            GROUP BY demand_at::DATE, EXTRACT(HOUR FROM demand_at), station_id
+        )
+        SELECT
+            station_id,
+            COALESCE(MAX(station_name), station_id) AS station_name,
+            hour_of_day,
+            AVG(net_bike_change)::DOUBLE PRECISION AS average_net_bike_change,
+            COUNT(*) AS observed_day_count
+        FROM daily_hourly
+        GROUP BY station_id, hour_of_day
+        ORDER BY station_id, hour_of_day
+        """
+    ).bindparams(bindparam("station_ids", expanding=True))
+    return _read_dataframe(
+        query,
+        {
+            "start_at": start_at,
+            "end_at": end_at,
+            "station_ids": normalized_station_ids,
+        },
+    )
+
+
 def _read_dataframe(query, parameters: Mapping[str, Any]) -> pd.DataFrame:
     try:
         with create_database_engine().connect() as connection:
@@ -267,3 +377,40 @@ def _validate_date_range(start_at: datetime, end_at: datetime) -> None:
 def _validate_limit(limit: int) -> None:
     if limit <= 0:
         raise ValueError("limit must be greater than zero.")
+
+
+def _validate_hour_window(start_hour: int, end_hour: int) -> None:
+    if not 0 <= start_hour < end_hour <= 24:
+        raise ValueError(
+            "The hour window must satisfy 0 <= start_hour < end_hour <= 24."
+        )
+
+
+def _validate_min_observed_days(min_observed_days: int) -> None:
+    if min_observed_days <= 0:
+        raise ValueError("min_observed_days must be greater than zero.")
+
+
+def _resolve_day_type_filter(
+    day_type: Literal["all", "weekday", "weekend"],
+) -> str:
+    day_filters = {
+        "all": "TRUE",
+        "weekday": "EXTRACT(ISODOW FROM demand_at) BETWEEN 1 AND 5",
+        "weekend": "EXTRACT(ISODOW FROM demand_at) IN (6, 7)",
+    }
+    try:
+        return day_filters[day_type]
+    except KeyError as exc:
+        raise ValueError(
+            "day_type must be one of 'all', 'weekday', or 'weekend'."
+        ) from exc
+
+
+def _normalize_station_ids(station_ids: Sequence[str]) -> list[str]:
+    normalized_station_ids = list(dict.fromkeys(station_ids))
+    if not normalized_station_ids:
+        raise ValueError("station_ids must contain at least one station ID.")
+    if any(not station_id or station_id == "X" for station_id in normalized_station_ids):
+        raise ValueError("station_ids must contain valid station IDs.")
+    return normalized_station_ids
