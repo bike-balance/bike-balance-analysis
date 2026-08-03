@@ -18,6 +18,7 @@
 - 대여소·시간·요일·7일 전 수요를 사용하는 날씨 없는 첫 학습 모델
 - 고정 대여소 200곳을 대상으로 한 3~6월 walk-forward 안정성 검증
 - 서울 108 시간별 관측 날씨 결합과 날씨 모델 walk-forward 비교
+- 기온·강수·습도와 서울 전체 시간 수요의 관계를 설명하는 한국어 분석
 - 시간별 예보 날씨 테이블 계약 반영과 과거 발표판 적재 대기
 - 분석 결과를 저장할 `reports/` 폴더
 
@@ -37,7 +38,8 @@ bike-balance-analysis/
 │  ├─ 05_hourly_demand_baseline.ipynb
 │  ├─ 06_hourly_demand_model.ipynb
 │  ├─ 07_hourly_demand_walk_forward.ipynb
-│  └─ 08_weather_model_comparison.ipynb
+│  ├─ 08_weather_model_comparison.ipynb
+│  └─ 09_observed_weather_demand_impact.ipynb
 ├─ reports/
 ├─ src/
 │  ├─ config/
@@ -92,6 +94,7 @@ jupyter lab
 6. `notebooks/06_hourly_demand_model.ipynb`
 7. `notebooks/07_hourly_demand_walk_forward.ipynb`
 8. `notebooks/08_weather_model_comparison.ipynb`
+9. `notebooks/09_observed_weather_demand_impact.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -108,6 +111,8 @@ jupyter lab
 Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳을 유지합니다. 3월부터 6월까지 매달 테스트 월 이전 데이터로 모델을 다시 학습하며, 모델과 기준선은 7일 전 수요가 존재하는 동일한 행에서 비교합니다.
 
 날씨 결합 분석은 `mart.seoul_weather_hourly`의 서울 108 관측값을 사용합니다. 강수량과 적설량 NULL은 0으로 채우지 않으며, 의미표가 없는 날씨 상태 코드는 모델에서 제외합니다. 관측 날씨를 사용한 결과는 회고적 성능이므로 운영 예측에는 예측 시점에 제공되는 예보 날씨가 필요합니다.
+
+관측 날씨 영향 분석은 서울 전체 유효 대여소의 시간 수요를 사용합니다. 월·평일 여부·시간대별 평균을 100으로 둔 보정 수요 지수로 기온, 강수, 습도와 수요의 관계를 비교하며, 관계를 인과관계로 표현하지 않습니다.
 
 운영 예보 날씨는 `mart.seoul_weather_forecast_hourly`을 사용합니다. 같은 예보 대상 시각의 발표판을 모두 보존하며, 분석에서는 예측 시점 이전에 발표된 최신 예보만 선택합니다. 현재는 API 인증과 공식 과거 발표판 backfill 전이라 테이블이 비어 있으므로 예보 모델 비교를 실행하지 않습니다.
 
