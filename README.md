@@ -13,6 +13,7 @@
 - 전체 적재 기간의 중복, 결측, 음수 값, 날짜 누락을 확인하는 Jupyter Notebook
 - 관측일 기준 시간대·요일 평균 수요와 대여소별 순증감 후보 분석
 - 평일 출근·퇴근 시간의 대여소별 유출·유입 압력과 반복 비율 분석
+- 월별 데이터 적재율과 대여소 불균형 후보의 순위 안정성 분석
 - 분석 결과를 저장할 `reports/` 폴더
 
 현재 기준 조회 테이블은 `mart.station_demand_5min`입니다. 이 테이블은 대여소별 5분 단위 대여·반납 건수를 제공하며, 과거 분석과 예측 학습에 사용합니다. 서울시 원본 데이터는 약 5일 지연되어 제공됩니다.
@@ -26,7 +27,8 @@ bike-balance-analysis/
 ├─ notebooks/
 │  ├─ 01_demand_data_quality.ipynb
 │  ├─ 02_demand_patterns.ipynb
-│  └─ 03_station_imbalance_patterns.ipynb
+│  ├─ 03_station_imbalance_patterns.ipynb
+│  └─ 04_station_imbalance_stability.ipynb
 ├─ reports/
 ├─ src/
 │  ├─ config/
@@ -72,6 +74,7 @@ jupyter lab
 1. `notebooks/01_demand_data_quality.ipynb`
 2. `notebooks/02_demand_patterns.ipynb`
 3. `notebooks/03_station_imbalance_patterns.ipynb`
+4. `notebooks/04_station_imbalance_stability.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -79,9 +82,11 @@ jupyter lab
 
 원본에서 `station_id='X'`로 제공되는 미확인 대여소는 실제 대여소 순위에서 제외합니다. 유효한 ID에 대여소명만 누락된 경우에는 같은 ID에서 확인되는 이름으로 보완해 수요 집계에 포함합니다.
 
+서울시 원본 ZIP은 예정된 날짜보다 늦게 공개될 수 있습니다. 분석 전 `mart.station_demand_5min`의 최신 `demand_at`과 날짜별 적재 여부를 확인하고, 적재되지 않은 날짜를 수요 0으로 채우지 않습니다. 월별 안정성 분석은 달력 날짜 대비 관측 날짜가 80% 이상인 달만 기본 비교 대상으로 사용합니다.
+
 ## 향후 분석 단계
 
-1. 월별로 대여소 불균형 후보 순위가 안정적인지 검증합니다.
+1. 날씨 없이 시간·요일·월 정보만 사용하는 예측 기준선과 시간 순서 기반 검증 방식을 만듭니다.
 2. 비, 기온, 습도 같은 날씨 데이터를 결합해 영향도를 검증합니다.
 3. 날씨가 없는 기준 모델과 날씨를 포함한 모델을 비교합니다.
 4. 분석 결과를 리포트와 시각화로 정리합니다.

@@ -311,6 +311,77 @@ def read_station_period_imbalance(
     )
 
 
+def read_monthly_station_period_imbalance(
+    start_at: datetime,
+    end_at: datetime,
+    start_hour: int,
+    end_hour: int,
+    day_type: Literal["all", "weekday", "weekend"] = "weekday",
+    min_observed_days_per_month: int = 5,
+) -> pd.DataFrame:
+    _validate_date_range(start_at, end_at)
+    _validate_hour_window(start_hour, end_hour)
+    _validate_min_observed_days(min_observed_days_per_month)
+    day_filter = _resolve_day_type_filter(day_type)
+
+    query = text(
+        f"""
+        WITH daily_station AS (
+            SELECT
+                DATE_TRUNC('month', demand_at)::DATE AS month_start,
+                demand_at::DATE AS demand_date,
+                station_id,
+                MAX(station_name) AS station_name,
+                SUM(rental_count) AS rental_count,
+                SUM(return_count) AS return_count,
+                SUM(net_bike_change) AS net_bike_change
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :start_at
+              AND demand_at < :end_at
+              AND EXTRACT(HOUR FROM demand_at) >= :start_hour
+              AND EXTRACT(HOUR FROM demand_at) < :end_hour
+              AND {day_filter}
+              AND BTRIM(station_id) NOT IN ('', 'X')
+            GROUP BY
+                DATE_TRUNC('month', demand_at)::DATE,
+                demand_at::DATE,
+                station_id
+        )
+        SELECT
+            month_start,
+            station_id,
+            COALESCE(MAX(station_name), station_id) AS station_name,
+            AVG(rental_count)::DOUBLE PRECISION AS average_rental_count,
+            AVG(return_count)::DOUBLE PRECISION AS average_return_count,
+            AVG(net_bike_change)::DOUBLE PRECISION AS average_net_bike_change,
+            SUM(net_bike_change) AS total_net_bike_change,
+            SUM(rental_count + return_count) AS total_activity_count,
+            COUNT(*) AS observed_day_count,
+            COUNT(*) FILTER (WHERE net_bike_change < 0)::DOUBLE PRECISION
+                / COUNT(*) AS outflow_day_ratio,
+            COUNT(*) FILTER (WHERE net_bike_change > 0)::DOUBLE PRECISION
+                / COUNT(*) AS inflow_day_ratio
+        FROM daily_station
+        GROUP BY month_start, station_id
+        HAVING COUNT(*) >= :min_observed_days_per_month
+        ORDER BY
+            month_start,
+            ABS(AVG(net_bike_change)) DESC,
+            total_activity_count DESC
+        """
+    )
+    return _read_dataframe(
+        query,
+        {
+            "start_at": start_at,
+            "end_at": end_at,
+            "start_hour": start_hour,
+            "end_hour": end_hour,
+            "min_observed_days_per_month": min_observed_days_per_month,
+        },
+    )
+
+
 def read_station_hourly_imbalance(
     start_at: datetime,
     end_at: datetime,
