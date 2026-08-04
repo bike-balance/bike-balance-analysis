@@ -22,6 +22,7 @@
 - 날씨 없는 모델의 대여소·시간대·수요 크기별 오차 진단
 - 1~2월 수요 흐름으로 고정한 대여소 유형별 3~6월 모델 오차 진단
 - 3~5월 후보 선택과 6월 holdout을 분리한 피크 가중 모델 실험
+- 6월 holdout의 대여소 유형별 기본·피크 가중 모델 성능 비교
 - 공식 2026년 상반기 공휴일 수요 비교와 공휴일 특성 모델 실험
 - 시간별 예보 날씨 테이블 계약 반영과 과거 발표판 적재 대기
 - 분석 결과를 저장할 `reports/` 폴더
@@ -49,7 +50,8 @@ bike-balance-analysis/
 │  ├─ 10_no_weather_model_error_diagnostics.ipynb
 │  ├─ 11_peak_weighted_model_experiment.ipynb
 │  ├─ 12_public_holiday_model_experiment.ipynb
-│  └─ 13_station_type_error_diagnostics.ipynb
+│  ├─ 13_station_type_error_diagnostics.ipynb
+│  └─ 14_station_type_peak_weighted_model_comparison.ipynb
 ├─ reports/
 │  ├─ assets/
 │  └─ 2026_h1_bike_demand_analysis.md
@@ -113,6 +115,7 @@ jupyter lab
 11. `notebooks/11_peak_weighted_model_experiment.ipynb`
 12. `notebooks/12_public_holiday_model_experiment.ipynb`
 13. `notebooks/13_station_type_error_diagnostics.ipynb`
+14. `notebooks/14_station_type_peak_weighted_model_comparison.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -134,6 +137,8 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 피크 가중 모델 실험은 학습 수요 상위 10% 행의 가중치를 높입니다. 3~5월에서 후보를 선택하고 6월을 holdout으로 남겨 전체 MAE와 21대 이상 수요의 MAE·편향을 비교합니다. 현재 선택된 가중치 2.0은 추가 계절 검증 전까지 운영 확정 모델이 아닌 실험 후보입니다.
 
+유형별 피크 가중 비교에서도 6월은 후보 선택에 사용하지 않습니다. 가중치 2.0은 다섯 유형 모두의 21대 이상 MAE를 5.7~8.6% 줄였지만, 주말 주간형은 전체 MAE가 0.2% 나빠지고 평일 아침 피크 MAE가 7.9% 증가했습니다. 이 유형은 16곳 중 9곳만 개선돼 대여소별 부작용을 추가로 확인해야 합니다.
+
 공휴일 모델 실험은 한국천문연구원 월력요항, 국가법령정보센터 공휴일 규정과 선거관리위원회 일정을 기준으로 2026년 1~6월 공휴일을 관리합니다. 3~5월에서는 공휴일 MAE가 3.5% 나빠졌고 6월에서는 8.7% 좋아져 기간별 방향이 달랐습니다. 공휴일 여부 하나만으로 명절, 대체공휴일, 기념일과 선거일을 같은 방식으로 처리하기 어려우므로 현재는 운영 모델 입력값 채택을 보류합니다.
 
 날씨 결합 분석은 `mart.seoul_weather_hourly`의 서울 108 관측값을 사용합니다. 강수량과 적설량 NULL은 0으로 채우지 않으며, 의미표가 없는 날씨 상태 코드는 모델에서 제외합니다. 관측 날씨를 사용한 결과는 회고적 성능이므로 운영 예측에는 예측 시점에 제공되는 예보 날씨가 필요합니다.
@@ -144,7 +149,7 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 ## 향후 분석 단계
 
-1. 기본 모델과 피크 가중 모델의 6월 성능을 대여소 유형별로 비교합니다.
+1. 주말 주간형에서 피크 가중 모델로 오차가 커진 대여소의 시간별 실제값과 예측값을 비교합니다.
 2. 과거 연도 데이터를 추가한 뒤 공휴일 유형과 날씨를 함께 사용하는 모델을 비교합니다.
 3. 주말 주간형 반복 고오차 대여소의 저녁 급증과 운영 변경 원인을 구분합니다.
 4. 예보 날씨 API 인증과 공식 과거 발표판 backfill 완료를 확인합니다.
