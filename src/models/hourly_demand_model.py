@@ -38,6 +38,7 @@ class HourlyDemandModels:
     rental_model: HistGradientBoostingRegressor
     return_model: HistGradientBoostingRegressor
     training_row_count: int
+    additional_feature_columns: tuple[str, ...] = ()
 
 
 @dataclass
@@ -76,18 +77,39 @@ def fit_peak_weighted_hourly_demand_models(
     )
 
 
+def fit_holiday_hourly_demand_models(
+    training_frame: pd.DataFrame,
+    random_state: int = 42,
+) -> HourlyDemandModels:
+    _require_binary_column(training_frame, "is_public_holiday")
+    return _fit_hourly_demand_models(
+        training_frame,
+        random_state,
+        additional_feature_columns=("is_public_holiday",),
+    )
+
+
 def _fit_hourly_demand_models(
     training_frame: pd.DataFrame,
     random_state: int,
     peak_quantile: float | None = None,
     peak_weight: float = 1.0,
+    additional_feature_columns: tuple[str, ...] = (),
 ) -> HourlyDemandModels:
     _require_columns(
         training_frame,
-        {"station_id", "demand_at", *TARGET_COLUMNS, *LAG_COLUMNS},
+        {
+            "station_id",
+            "demand_at",
+            *TARGET_COLUMNS,
+            *LAG_COLUMNS,
+            *additional_feature_columns,
+        },
     )
 
-    prepared = training_frame.dropna(subset=[*TARGET_COLUMNS, *LAG_COLUMNS]).copy()
+    prepared = training_frame.dropna(
+        subset=[*TARGET_COLUMNS, *LAG_COLUMNS, *additional_feature_columns]
+    ).copy()
     if prepared.empty:
         raise ValueError("No complete rows are available for model training.")
 
@@ -99,7 +121,12 @@ def _fit_hourly_demand_models(
         )
 
     training_start = pd.to_datetime(prepared["demand_at"]).min().to_pydatetime()
-    features = _build_features(prepared, station_categories, training_start)
+    features = _build_features(
+        prepared,
+        station_categories,
+        training_start,
+        additional_feature_columns,
+    )
     model_parameters = {
         "loss": "poisson",
         "learning_rate": 0.08,
@@ -145,6 +172,7 @@ def _fit_hourly_demand_models(
         rental_model=rental_model,
         return_model=return_model,
         training_row_count=len(prepared),
+        additional_feature_columns=additional_feature_columns,
     )
 
 
@@ -152,11 +180,20 @@ def add_hourly_model_predictions(
     frame: pd.DataFrame,
     models: HourlyDemandModels,
 ) -> pd.DataFrame:
-    _require_columns(frame, {"station_id", "demand_at", *LAG_COLUMNS})
+    _require_columns(
+        frame,
+        {
+            "station_id",
+            "demand_at",
+            *LAG_COLUMNS,
+            *models.additional_feature_columns,
+        },
+    )
     features = _build_features(
         frame,
         models.station_categories,
         models.training_start,
+        models.additional_feature_columns,
     )
 
     predicted = frame.copy()
@@ -292,11 +329,20 @@ def build_hourly_model_features(
     frame: pd.DataFrame,
     models: HourlyDemandModels,
 ) -> pd.DataFrame:
-    _require_columns(frame, {"station_id", "demand_at", *LAG_COLUMNS})
+    _require_columns(
+        frame,
+        {
+            "station_id",
+            "demand_at",
+            *LAG_COLUMNS,
+            *models.additional_feature_columns,
+        },
+    )
     return _build_features(
         frame,
         models.station_categories,
         models.training_start,
+        models.additional_feature_columns,
     )
 
 
@@ -304,6 +350,7 @@ def _build_features(
     frame: pd.DataFrame,
     station_categories: tuple[str, ...],
     training_start: datetime,
+    additional_feature_columns: tuple[str, ...] = (),
 ) -> pd.DataFrame:
     demand_at = pd.to_datetime(frame["demand_at"])
     station_code = pd.Categorical(
@@ -343,7 +390,12 @@ def _build_features(
         },
         index=frame.index,
     )
-    return features.loc[:, FEATURE_COLUMNS]
+    for feature_column in additional_feature_columns:
+        features[feature_column] = pd.to_numeric(
+            frame[feature_column],
+            errors="coerce",
+        )
+    return features.loc[:, (*FEATURE_COLUMNS, *additional_feature_columns)]
 
 
 def _build_weather_features(
@@ -378,3 +430,13 @@ def _require_columns(frame: pd.DataFrame, required_columns: set[str]) -> None:
     if missing_columns:
         missing = ", ".join(sorted(missing_columns))
         raise ValueError(f"Required columns are missing: {missing}")
+
+
+def _require_binary_column(frame: pd.DataFrame, column: str) -> None:
+    _require_columns(frame, {column})
+    numeric_values = pd.to_numeric(frame[column], errors="coerce")
+    if numeric_values.isna().any():
+        raise ValueError(f"{column} must not contain missing values.")
+    values = set(numeric_values.unique())
+    if not values.issubset({0, 1}):
+        raise ValueError(f"{column} must contain only 0 or 1.")
