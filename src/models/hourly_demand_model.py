@@ -54,6 +54,34 @@ def fit_hourly_demand_models(
     training_frame: pd.DataFrame,
     random_state: int = 42,
 ) -> HourlyDemandModels:
+    return _fit_hourly_demand_models(training_frame, random_state)
+
+
+def fit_peak_weighted_hourly_demand_models(
+    training_frame: pd.DataFrame,
+    peak_quantile: float = 0.9,
+    peak_weight: float = 2.0,
+    random_state: int = 42,
+) -> HourlyDemandModels:
+    if not 0 < peak_quantile < 1:
+        raise ValueError("peak_quantile must be between 0 and 1.")
+    if peak_weight <= 1:
+        raise ValueError("peak_weight must be greater than 1.")
+
+    return _fit_hourly_demand_models(
+        training_frame,
+        random_state,
+        peak_quantile=peak_quantile,
+        peak_weight=peak_weight,
+    )
+
+
+def _fit_hourly_demand_models(
+    training_frame: pd.DataFrame,
+    random_state: int,
+    peak_quantile: float | None = None,
+    peak_weight: float = 1.0,
+) -> HourlyDemandModels:
     _require_columns(
         training_frame,
         {"station_id", "demand_at", *TARGET_COLUMNS, *LAG_COLUMNS},
@@ -90,8 +118,26 @@ def fit_hourly_demand_models(
 
     rental_model = HistGradientBoostingRegressor(**model_parameters)
     return_model = HistGradientBoostingRegressor(**model_parameters)
-    rental_model.fit(features, prepared["rental_count"])
-    return_model.fit(features, prepared["return_count"])
+    rental_sample_weight = _build_peak_sample_weight(
+        prepared["rental_count"],
+        peak_quantile,
+        peak_weight,
+    )
+    return_sample_weight = _build_peak_sample_weight(
+        prepared["return_count"],
+        peak_quantile,
+        peak_weight,
+    )
+    rental_model.fit(
+        features,
+        prepared["rental_count"],
+        sample_weight=rental_sample_weight,
+    )
+    return_model.fit(
+        features,
+        prepared["return_count"],
+        sample_weight=return_sample_weight,
+    )
 
     return HourlyDemandModels(
         station_categories=station_categories,
@@ -313,6 +359,18 @@ def _build_weather_features(
             errors="coerce",
         )
     return features.loc[:, (*FEATURE_COLUMNS, *weather_feature_columns)]
+
+
+def _build_peak_sample_weight(
+    target: pd.Series,
+    peak_quantile: float | None,
+    peak_weight: float,
+) -> np.ndarray | None:
+    if peak_quantile is None:
+        return None
+
+    peak_threshold = target.quantile(peak_quantile)
+    return np.where(target >= peak_threshold, peak_weight, 1.0)
 
 
 def _require_columns(frame: pd.DataFrame, required_columns: set[str]) -> None:
