@@ -27,6 +27,8 @@
 
 현재 기준 조회 테이블은 `mart.station_demand_5min`입니다. 이 테이블은 대여소별 5분 단위 대여·반납 건수를 제공하며, 과거 분석과 예측 학습에 사용합니다. 서울시 원본 데이터는 약 5일 지연되어 제공됩니다.
 
+지금까지의 데이터 품질, 수요 패턴, 불균형, 모델, 날씨와 공휴일 실험 결과는 [2026년 상반기 따릉이 수요 분석 리포트](reports/2026_h1_bike_demand_analysis.md)에 정리돼 있습니다.
+
 ## 폴더 구조
 
 ```text
@@ -47,6 +49,8 @@ bike-balance-analysis/
 │  ├─ 11_peak_weighted_model_experiment.ipynb
 │  └─ 12_public_holiday_model_experiment.ipynb
 ├─ reports/
+│  ├─ assets/
+│  └─ 2026_h1_bike_demand_analysis.md
 ├─ src/
 │  ├─ config/
 │  │  └─ settings.py
