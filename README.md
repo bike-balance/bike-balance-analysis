@@ -26,6 +26,7 @@
 - 주말 주간형에서 피크 가중 모델로 오차가 커진 7개 대여소의 시간대별 진단
 - 악화 대여소 7곳의 1~5월·5월·6월 실제 수요 프로필 변화 진단
 - 악화 대여소 7곳의 6월 수요 변화와 관측 날씨·공휴일 결합 진단
+- 악화 대여소 7곳의 날씨 없음·관측 날씨 모델 구간별 비교
 - 공식 2026년 상반기 공휴일 수요 비교와 공휴일 특성 모델 실험
 - 시간별 예보 날씨 테이블 계약 반영과 과거 발표판 적재 대기
 - 분석 결과를 저장할 `reports/` 폴더
@@ -57,7 +58,8 @@ bike-balance-analysis/
 │  ├─ 14_station_type_peak_weighted_model_comparison.ipynb
 │  ├─ 15_weekend_daytime_weighted_model_station_diagnostics.ipynb
 │  ├─ 16_worsened_station_demand_profile_drift.ipynb
-│  └─ 17_worsened_station_weather_holiday_diagnostics.ipynb
+│  ├─ 17_worsened_station_weather_holiday_diagnostics.ipynb
+│  └─ 18_worsened_station_observed_weather_model_comparison.ipynb
 ├─ reports/
 │  ├─ assets/
 │  └─ 2026_h1_bike_demand_analysis.md
@@ -125,6 +127,7 @@ jupyter lab
 15. `notebooks/15_weekend_daytime_weighted_model_station_diagnostics.ipynb`
 16. `notebooks/16_worsened_station_demand_profile_drift.ipynb`
 17. `notebooks/17_worsened_station_weather_holiday_diagnostics.ipynb`
+18. `notebooks/18_worsened_station_observed_weather_model_comparison.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -154,6 +157,8 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 날씨·공휴일 결합 진단은 5월의 같은 대여소·요일·시간 평균을 6월 기준 수요로 사용했습니다. 6월 양의 강수 시간은 32시간으로 5월 75시간보다 적었고, 30도 이상 시간은 62시간으로 5월 9시간보다 많았습니다. 평일 낮·주말 주간의 대여소·시간별 음의 차이 중 관측된 강수·고온·공휴일 구간 비중은 45.1%였지만 기타 시간에도 감소가 남았습니다. 강수량 값 없음은 무강수로 바꾸지 않았으므로 기타 시간을 완전한 무강수로 해석하지 않습니다.
 
+같은 1~5월 학습 데이터와 6월 평가 행에서 날씨 없음·관측 날씨 모델을 비교하면 악화 대여소 7곳의 통합 MAE는 5.024에서 4.464로 11.2% 줄었고 7곳 모두 개선됐습니다. 주말 주간과 평일 저녁은 각각 19.0%, 14.9% 개선됐지만 평일 아침과 낮은 10.6%, 12.7% 악화됐습니다. 강수 확인 구간은 76.6% 개선된 반면 고온 구간은 23.5% 악화됐으며, 30도 이상 시간은 학습 구간 9시간과 6월 62시간으로 분포 차이가 컸습니다. 관측 날씨 결과는 예보 모델 성능이 아닌 회고적 상한선입니다.
+
 공휴일 모델 실험은 한국천문연구원 월력요항, 국가법령정보센터 공휴일 규정과 선거관리위원회 일정을 기준으로 2026년 1~6월 공휴일을 관리합니다. 3~5월에서는 공휴일 MAE가 3.5% 나빠졌고 6월에서는 8.7% 좋아져 기간별 방향이 달랐습니다. 공휴일 여부 하나만으로 명절, 대체공휴일, 기념일과 선거일을 같은 방식으로 처리하기 어려우므로 현재는 운영 모델 입력값 채택을 보류합니다.
 
 날씨 결합 분석은 `mart.seoul_weather_hourly`의 서울 108 관측값을 사용합니다. 강수량과 적설량 NULL은 0으로 채우지 않으며, 의미표가 없는 날씨 상태 코드는 모델에서 제외합니다. 관측 날씨를 사용한 결과는 회고적 성능이므로 운영 예측에는 예측 시점에 제공되는 예보 날씨가 필요합니다.
@@ -164,7 +169,7 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 ## 향후 분석 단계
 
-1. 악화 대여소 7곳에서 관측 날씨 모델이 기본 모델의 오차를 어느 구간에서 줄이는지 비교합니다.
+1. 7월 적재율이 충분해지면 6월에서 선택한 악화 대여소와 관측 날씨 모델 결과를 독립 holdout으로 재검증합니다.
 2. 과거 연도 데이터를 추가한 뒤 공휴일 유형과 날씨를 함께 사용하는 모델을 비교합니다.
 3. 주말 주간형 반복 고오차 대여소의 저녁 급증과 운영 변경 원인을 구분합니다.
 4. 예보 날씨 API 인증과 공식 과거 발표판 backfill 완료를 확인합니다.
