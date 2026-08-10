@@ -66,8 +66,10 @@
 - serving 대상은 mart.latest_station_status의 유효한 station_id다. 빈 값과 X는 제외한다.
 - 4주 프로필과 완전 적재된 7일 전 값이 모두 있으면 PREDICTED_PROFILE이다.
 - 7일 전 날짜가 없지만 4주 프로필이 있으면 FALLBACK_PROFILE이며 순수 요일·시간 평균을 사용한다.
-- 프로필 정상 조건은 첫 유효 수요일 이후 최소 28일이고, 첫 유효 수요일 이후 같은 요일의 완전 적재일이 최소 4일인 경우다.
-- 프로필 평균 분모는 대여소 첫 유효 수요일 이후의 완전 적재일만 사용해 개소 전 기간을 0으로 만들지 않는다.
+- 첫 유효 수요 관측일은 완전 적재일의 유효 대여소 행 중 rental_count + return_count > 0인 최초 날짜이며, 특정 수요일(Wednesday)을 뜻하지 않는다.
+- 프로필 정상 조건은 첫 유효 수요 관측일부터 최신 완전 학습일까지 최소 28일이고, 같은 요일의 완전 적재일이 최소 4일인 경우다.
+- 프로필 평균 분모는 대여소 첫 유효 수요 관측일 이후, prediction_issued_at 날짜 전까지의 같은 요일 완전 적재일만 사용해 개소 전 기간을 0으로 만들지 않는다.
+- training_data_end_at은 해당 실행에서 cutoff를 통과한 최신 완전 적재일의 MAX(demand_at)이며, 완전 적재일이 없으면 NULL이다.
 - 4주 프로필 이력은 부족하지만 완전한 7일 전 값이 있으면 FALLBACK_SAME_WEEK를 사용한다.
 - 7일 전 값도 없는 신규 대여소: UNAVAILABLE_NEW_STATION, 예측값 NULL
 - 신규 대여소가 아닌데 프로필과 7일 전 입력을 모두 만들 수 없는 원본 지연·불완전: UNAVAILABLE_SOURCE_DELAY, 예측값 NULL
