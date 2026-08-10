@@ -429,6 +429,172 @@ def read_station_hourly_imbalance(
     )
 
 
+def read_all_station_profile_evaluation(
+    training_start: datetime,
+    test_start: datetime,
+    test_end: datetime,
+) -> pd.DataFrame:
+    if not training_start < test_start < test_end:
+        raise ValueError(
+            "The date range must satisfy training_start < test_start < test_end."
+        )
+
+    query = text(
+        """
+        WITH complete_dates AS (
+            SELECT demand_at::DATE AS demand_date
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :training_start
+              AND demand_at < :test_end
+            GROUP BY demand_at::DATE
+            HAVING COUNT(DISTINCT demand_at) = 288
+        ),
+        training_dates AS (
+            SELECT demand_date
+            FROM complete_dates
+            WHERE demand_date < CAST(:test_start AS DATE)
+        ),
+        eligible_test_dates AS (
+            SELECT test_dates.demand_date
+            FROM complete_dates AS test_dates
+            INNER JOIN complete_dates AS lag_dates
+              ON lag_dates.demand_date = test_dates.demand_date - 7
+            WHERE test_dates.demand_date >= CAST(:test_start AS DATE)
+              AND test_dates.demand_date < CAST(:test_end AS DATE)
+        ),
+        known_stations AS (
+            SELECT
+                demand.station_id,
+                SUM(demand.rental_count + demand.return_count)::BIGINT
+                    AS training_total_activity_count
+            FROM mart.station_demand_5min AS demand
+            INNER JOIN training_dates
+              ON demand.demand_at::DATE = training_dates.demand_date
+            WHERE BTRIM(demand.station_id) NOT IN ('', 'X')
+            GROUP BY demand.station_id
+        ),
+        training_weekday_counts AS (
+            SELECT
+                EXTRACT(ISODOW FROM demand_date)::INTEGER AS weekday_number,
+                COUNT(*) AS observed_day_count
+            FROM training_dates
+            GROUP BY EXTRACT(ISODOW FROM demand_date)
+        ),
+        training_profile_totals AS (
+            SELECT
+                demand.station_id,
+                EXTRACT(ISODOW FROM demand.demand_at)::INTEGER
+                    AS weekday_number,
+                EXTRACT(HOUR FROM demand.demand_at)::INTEGER AS hour_of_day,
+                SUM(demand.rental_count)::BIGINT AS rental_count,
+                SUM(demand.return_count)::BIGINT AS return_count
+            FROM mart.station_demand_5min AS demand
+            INNER JOIN training_dates
+              ON demand.demand_at::DATE = training_dates.demand_date
+            WHERE BTRIM(demand.station_id) NOT IN ('', 'X')
+            GROUP BY
+                demand.station_id,
+                EXTRACT(ISODOW FROM demand.demand_at),
+                EXTRACT(HOUR FROM demand.demand_at)
+        ),
+        station_profiles AS (
+            SELECT
+                known_stations.station_id,
+                weekdays.weekday_number,
+                hours.hour_of_day,
+                COALESCE(profile.rental_count, 0)::DOUBLE PRECISION
+                    / weekdays.observed_day_count
+                    AS profile_rental_prediction,
+                COALESCE(profile.return_count, 0)::DOUBLE PRECISION
+                    / weekdays.observed_day_count
+                    AS profile_return_prediction
+            FROM known_stations
+            CROSS JOIN training_weekday_counts AS weekdays
+            CROSS JOIN GENERATE_SERIES(0, 23) AS hours(hour_of_day)
+            LEFT JOIN training_profile_totals AS profile
+              ON known_stations.station_id = profile.station_id
+             AND weekdays.weekday_number = profile.weekday_number
+             AND hours.hour_of_day = profile.hour_of_day
+        ),
+        test_hourly AS (
+            SELECT
+                demand.station_id,
+                DATE_TRUNC('hour', demand.demand_at) AS demand_at,
+                SUM(demand.rental_count)::BIGINT AS rental_count,
+                SUM(demand.return_count)::BIGINT AS return_count
+            FROM mart.station_demand_5min AS demand
+            INNER JOIN eligible_test_dates
+              ON demand.demand_at::DATE = eligible_test_dates.demand_date
+            WHERE BTRIM(demand.station_id) NOT IN ('', 'X')
+            GROUP BY demand.station_id, DATE_TRUNC('hour', demand.demand_at)
+        ),
+        lag_hourly AS (
+            SELECT
+                demand.station_id,
+                DATE_TRUNC('hour', demand.demand_at) + INTERVAL '7 days'
+                    AS demand_at,
+                SUM(demand.rental_count)::BIGINT
+                    AS same_week_rental_prediction,
+                SUM(demand.return_count)::BIGINT
+                    AS same_week_return_prediction
+            FROM mart.station_demand_5min AS demand
+            INNER JOIN complete_dates
+              ON demand.demand_at::DATE = complete_dates.demand_date
+            WHERE demand.demand_at >= :test_start - INTERVAL '7 days'
+              AND demand.demand_at < :test_end - INTERVAL '7 days'
+              AND BTRIM(demand.station_id) NOT IN ('', 'X')
+            GROUP BY demand.station_id, DATE_TRUNC('hour', demand.demand_at)
+        ),
+        evaluation_grid AS (
+            SELECT
+                known_stations.station_id,
+                known_stations.training_total_activity_count,
+                test_dates.demand_date
+                    + MAKE_INTERVAL(hours => hours.hour_of_day) AS demand_at,
+                EXTRACT(ISODOW FROM test_dates.demand_date)::INTEGER
+                    AS weekday_number,
+                hours.hour_of_day
+            FROM known_stations
+            CROSS JOIN eligible_test_dates AS test_dates
+            CROSS JOIN GENERATE_SERIES(0, 23) AS hours(hour_of_day)
+        )
+        SELECT
+            evaluation_grid.station_id,
+            evaluation_grid.demand_at,
+            evaluation_grid.weekday_number,
+            evaluation_grid.hour_of_day,
+            evaluation_grid.training_total_activity_count,
+            COALESCE(test_hourly.rental_count, 0)::INTEGER AS rental_count,
+            COALESCE(test_hourly.return_count, 0)::INTEGER AS return_count,
+            COALESCE(lag_hourly.same_week_rental_prediction, 0)::DOUBLE PRECISION
+                AS same_week_rental_prediction,
+            COALESCE(lag_hourly.same_week_return_prediction, 0)::DOUBLE PRECISION
+                AS same_week_return_prediction,
+            station_profiles.profile_rental_prediction,
+            station_profiles.profile_return_prediction
+        FROM evaluation_grid
+        INNER JOIN station_profiles
+          ON evaluation_grid.station_id = station_profiles.station_id
+         AND evaluation_grid.weekday_number = station_profiles.weekday_number
+         AND evaluation_grid.hour_of_day = station_profiles.hour_of_day
+        LEFT JOIN test_hourly
+          ON evaluation_grid.station_id = test_hourly.station_id
+         AND evaluation_grid.demand_at = test_hourly.demand_at
+        LEFT JOIN lag_hourly
+          ON evaluation_grid.station_id = lag_hourly.station_id
+         AND evaluation_grid.demand_at = lag_hourly.demand_at
+        """
+    )
+    return _read_dataframe(
+        query,
+        {
+            "training_start": training_start,
+            "test_start": test_start,
+            "test_end": test_end,
+        },
+    )
+
+
 def read_monthly_station_activity(
     start_at: datetime,
     end_at: datetime,

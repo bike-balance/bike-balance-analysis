@@ -30,6 +30,7 @@
 - 공식 2026년 상반기 공휴일 수요 비교와 공휴일 특성 모델 실험
 - 예측 시점 이전 발표판만 사용하는 6·12·24시간 예보 모델 비교와 6월 holdout 검증
 - 상위 200개 예보 모델의 서울 전체 대여소·수요 적용 범위 감사
+- 7일 전 수요와 요일·시간 프로필을 사용하는 전체 대여소 기본 모델 검증
 - 분석 결과를 저장할 `reports/` 폴더
 - 운영 기준과 예보 날씨 후보의 채택 조건을 정리한 모델 권고안
 
@@ -43,7 +44,8 @@
 bike-balance-analysis/
 ├─ docs/
 │  ├─ analysis_data_contract.md
-│  └─ forecast_model_operational_scope.md
+│  ├─ forecast_model_operational_scope.md
+│  └─ all_station_profile_model.md
 ├─ notebooks/
 │  ├─ 01_demand_data_quality.ipynb
 │  ├─ 02_demand_patterns.ipynb
@@ -64,7 +66,8 @@ bike-balance-analysis/
 │  ├─ 17_worsened_station_weather_holiday_diagnostics.ipynb
 │  ├─ 18_worsened_station_observed_weather_model_comparison.ipynb
 │  ├─ 19_forecast_weather_model_comparison.ipynb
-│  └─ 20_forecast_model_station_coverage.ipynb
+│  ├─ 20_forecast_model_station_coverage.ipynb
+│  └─ 21_all_station_profile_model.ipynb
 ├─ reports/
 │  ├─ assets/
 │  ├─ 2026_h1_bike_demand_analysis.md
@@ -136,6 +139,7 @@ jupyter lab
 18. `notebooks/18_worsened_station_observed_weather_model_comparison.ipynb`
 19. `notebooks/19_forecast_weather_model_comparison.ipynb`
 20. `notebooks/20_forecast_model_station_coverage.ipynb`
+21. `notebooks/21_all_station_profile_model.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -177,14 +181,17 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 이 결과의 직접 적용 범위는 1~2월 활동량 상위 200개 대여소입니다. 이들은 3~6월 활성 대여소 2,808곳 중 일부이며 전체 수요의 24.0%를 담당했습니다. 따라서 현재 모델을 서울 전체 예측이라고 표현하지 않으며, 상세 범위는 [예보 수요 모델 운영 적용 범위](docs/forecast_model_operational_scope.md)를 따릅니다.
 
-## 운영 적용 범위 감사 완료
+
+전체 대여소 기본 모델은 7일 전 수요 25%와 과거 요일·시간 평균 75%를 혼합하고, 7일 전 수요가 5대 이상이면 7일 전 값을 유지합니다. 6월 전체 MAE는 10.2%, 5대 이상 수요 MAE는 6.7% 줄었고 저·중·고활동 집단이 모두 개선됐습니다. 6월 활성 대여소 수요 커버리지는 100%였습니다. 상세 규칙은 [전체 대여소 수요 프로필 모델](docs/all_station_profile_model.md)을 따릅니다.
+
+## 전체 대여소 기본 모델 검증 완료
 
 6시간 예보 모델의 성능 검증 뒤 대여소 범위를 확인했습니다. 모델은 상위 200곳에서 유효한 운영 후보지만 전체 수요 커버리지는 24.0%이므로 서울 전체 모델로 배포할 준비는 끝나지 않았습니다. 다음 분석은 station_id 범주 수 제한 없이 전체 대여소에 적용 가능한 수요 프로필 모델을 만드는 단계입니다.
 
 ## 향후 분석 단계
 
-1. 전체 대여소에 계산 가능한 7일 전 수요·최근 평균·요일·시간 프로필 피처를 설계합니다.
-2. 고활동·중활동·저활동·신규 대여소 집단별로 전체 대여소 모델을 검증합니다.
-3. 3~5월 후보 선택과 6월 holdout을 분리해 현재 fallback보다 나은지 확인합니다.
-4. 검증 통과 후 6시간 예보 as-of 규칙과 누락 fallback을 운영 파이프라인에 전달합니다.
+1. 피크 안전 프로필 모델에 예측 시점 이전의 최신 6시간 예보 날씨를 추가합니다.
+2. 전체·5대 이상 수요·저중고 활동량 집단에서 프로필 모델보다 좋은지 검증합니다.
+3. 신규 대여소와 7일 전 데이터 미적재 상황의 fallback 상태를 정의합니다.
+4. 검증 통과 후 전체 대여소 예측 mart와 운영 파이프라인 요구사항을 전달합니다.
 5. 7월 전체 또는 가을·겨울 데이터로 계절 안정성을 추가 검증합니다.
