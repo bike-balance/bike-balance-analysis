@@ -2,7 +2,7 @@
 
 기준일: 2026-08-10
 
-상태: 분석 검증 완료, 파이프라인 구현 전 제안 계약 v1
+상태: 분석 검증 및 파이프라인 구현 완료, serving 계약 v1
 
 ## 목적
 
@@ -12,7 +12,7 @@
 
 파이프라인에는 이미 `prediction.station_demand_forecast`가 있습니다. 이 테이블은 이름과 달리 미래 **대여 가능 자전거 수와 거치율**을 저장합니다.
 
-| 구분 | 기존 테이블 | 신규 제안 테이블 |
+| 구분 | 기존 테이블 | 신규 구현 테이블 |
 |---|---|---|
 | 테이블 | `prediction.station_demand_forecast` | `prediction.station_demand_hourly_forecast` |
 | 예측 대상 | 미래 대여 가능 자전거 수·거치율 | 한 시간 동안 발생할 대여·반납 건수 |
@@ -86,9 +86,9 @@
 - 완전 적재일에 대여소 활동 행이 없으면 해당 시간 수요를 0으로 포함하지만, 미적재 또는 불완전 날짜는 합계와 분모에서 모두 제외합니다.
 - `training_data_end_at`은 해당 실행에서 cutoff를 통과한 완전 적재일 중 가장 최신 날짜의 `MAX(demand_at)`입니다. 완전 적재일이 없으면 `NULL`이며, 실행 시각이나 DB 적재 시각을 넣지 않습니다.
 
-## 신규 테이블 제안
+## 구현 테이블
 
-SQL 파일명은 파이프라인의 다음 migration 번호를 사용하며, 현재 기준 후보는 `sql/012_create_station_demand_hourly_forecast.sql`입니다.
+파이프라인은 `sql/012_create_station_demand_hourly_forecast.sql`로 아래 DDL을 구현했습니다.
 
 ```sql
 CREATE TABLE IF NOT EXISTS prediction.station_demand_hourly_forecast (
@@ -177,7 +177,7 @@ CREATE INDEX IF NOT EXISTS idx_station_demand_hourly_forecast_status
     ON prediction.station_demand_hourly_forecast (prediction_status);
 ```
 
-SQL은 파이프라인 레포가 최종 Source of Truth가 됩니다. 구현 중 타입이나 제약을 바꿔야 하면 분석·백엔드와 먼저 의미를 확인합니다.
+파이프라인 레포의 구현 커밋은 `955978c`이며, 분석 계약 DDL과 차이가 없습니다. 이후 SQL은 파이프라인 레포가 최종 Source of Truth가 됩니다. 타입이나 제약을 바꿔야 하면 분석·백엔드와 먼저 의미를 확인합니다.
 
 ## 컬럼 계약
 
@@ -212,7 +212,7 @@ SQL은 파이프라인 레포가 최종 Source of Truth가 됩니다. 구현 중
 
 v1의 정상 경로는 `PREDICTED_PROFILE`입니다. 7일 전 날짜가 빠졌지만 프로필이 정상이면 `FALLBACK_PROFILE`을 사용합니다. 추후 날씨 모델 serving에서도 예보 발표판이 없을 때 같은 상태를 사용하며 `status_reason`으로 fallback 원인을 구분합니다.
 
-## 프로필 fallback 검증과 현재 준비 상태
+## 프로필 fallback 검증과 운영 상태
 
 6월 holdout에서 7일 전 값 없이 과거 요일·시간 평균만 사용한 fallback을 추가 확인했습니다.
 
@@ -224,18 +224,29 @@ v1의 정상 경로는 `PREDICTED_PROFILE`입니다. 7일 전 날짜가 빠졌�
 
 전체·수요 발생 행은 7일 전 기준보다 좋았지만 5대 이상 구간은 2.4% 나빴습니다. 따라서 프로필 단독값은 정상 피크 안전 모델을 교체하지 않고, 필요한 lag 날짜가 없을 때만 `FALLBACK_PROFILE`로 사용하며 고수요 오차를 별도 모니터링합니다.
 
-2026-08-10 읽기 전용 점검 기준:
+2026-08-10 최초 점검에서는 8월 3일이 누락되어 대부분 `FALLBACK_PROFILE`이었으나, 서울시 원본 공개 확인 후 날짜 지정 backfill과 품질 검사를 완료했습니다.
 
-| 항목 | 결과 |
+| 2026-08-03 복구 항목 | 결과 |
 |---|---:|
-| 최신 수요 시각 | 2026-08-05 23:55 |
-| 최신 완전 적재일 | 2026-08-05 |
-| 현재 유효 대여소 | 2,734곳 |
-| 4주 프로필 가능 대여소 | 2,730곳 |
-| 2026-08-10 09시 발행·15시 대상에 필요한 7일 전 날짜 | 2026-08-03 |
-| 해당 7일 전 날짜 완전 적재 | 아니요 |
+| raw 행 | 217,354 |
+| staging 행 | 217,354 |
+| mart 행 | 155,528 |
+| 서로 다른 `demand_at` | 288 |
+| 중복·음수·필수값·집계 오류 | 0 |
 
-이 예시 실행에서는 정상 `PREDICTED_PROFILE`이 아니라 대부분 `FALLBACK_PROFILE`이 됩니다. 파이프라인 구현 완료 여부와 별개로 8월 3일 backfill 또는 일별 적재 복구가 필요합니다.
+`prediction_issued_at = 2026-08-10 09:00:00`, `forecast_at = 2026-08-10 15:00:00` 실행의 상태 변화는 다음과 같습니다.
+
+| 상태 | 복구 전 | 복구 후 |
+|---|---:|---:|
+| `PREDICTED_PROFILE` | 0 | 2,731 |
+| `FALLBACK_PROFILE` | 2,730 | 0 |
+| `FALLBACK_SAME_WEEK` | 0 | 3 |
+| `UNAVAILABLE_NEW_STATION` | 3 | 0 |
+| `UNAVAILABLE_SOURCE_DELAY` | 1 | 0 |
+
+최종 2,734개 유효 대여소가 모두 포함됐고 `training_data_end_at`은 `2026-08-05 23:55:00`입니다. 동일 논리 시각을 다시 실행해도 총 2,734행으로 유지되어 멱등성이 확인됐습니다.
+
+Airflow DAG는 `predict_station_demand_hourly`, 스케줄은 매시 정각(`0 * * * *`)입니다. 현재 신규 DAG는 `paused=True`이므로 운영 자동 실행 전 unpause가 필요합니다.
 
 ## 상태 결정 순서
 
