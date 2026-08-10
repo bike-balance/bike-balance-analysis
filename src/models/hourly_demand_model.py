@@ -30,6 +30,15 @@ WEATHER_COLUMNS = (
     "snowfall_cm",
 )
 
+FORECAST_WEATHER_COLUMNS = (
+    "temperature_c",
+    "precipitation_mm",
+    "precipitation_probability_pct",
+    "humidity_pct",
+    "wind_speed_mps",
+    "snowfall_cm",
+)
+
 
 @dataclass
 class HourlyDemandModels:
@@ -214,6 +223,29 @@ def fit_weather_hourly_demand_models(
     training_frame: pd.DataFrame,
     random_state: int = 42,
 ) -> WeatherHourlyDemandModels:
+    return _fit_weather_hourly_demand_models(
+        training_frame,
+        WEATHER_COLUMNS,
+        random_state,
+    )
+
+
+def fit_forecast_weather_hourly_demand_models(
+    training_frame: pd.DataFrame,
+    random_state: int = 42,
+) -> WeatherHourlyDemandModels:
+    return _fit_weather_hourly_demand_models(
+        training_frame,
+        FORECAST_WEATHER_COLUMNS,
+        random_state,
+    )
+
+
+def _fit_weather_hourly_demand_models(
+    training_frame: pd.DataFrame,
+    candidate_feature_columns: tuple[str, ...],
+    random_state: int,
+) -> WeatherHourlyDemandModels:
     _require_columns(
         training_frame,
         {
@@ -221,7 +253,7 @@ def fit_weather_hourly_demand_models(
             "demand_at",
             *TARGET_COLUMNS,
             *LAG_COLUMNS,
-            *WEATHER_COLUMNS,
+            *candidate_feature_columns,
         },
     )
 
@@ -237,7 +269,9 @@ def fit_weather_hourly_demand_models(
         )
 
     weather_feature_columns = tuple(
-        column for column in WEATHER_COLUMNS if prepared[column].notna().any()
+        column
+        for column in candidate_feature_columns
+        if prepared[column].notna().any()
     )
     if not weather_feature_columns:
         raise ValueError("At least one weather feature must contain a value.")
@@ -284,9 +318,35 @@ def add_weather_model_predictions(
     frame: pd.DataFrame,
     models: WeatherHourlyDemandModels,
 ) -> pd.DataFrame:
+    return _add_weather_model_predictions(
+        frame,
+        models,
+        rental_prediction_column="weather_model_rental_prediction",
+        return_prediction_column="weather_model_return_prediction",
+    )
+
+
+def add_forecast_weather_model_predictions(
+    frame: pd.DataFrame,
+    models: WeatherHourlyDemandModels,
+) -> pd.DataFrame:
+    return _add_weather_model_predictions(
+        frame,
+        models,
+        rental_prediction_column="forecast_model_rental_prediction",
+        return_prediction_column="forecast_model_return_prediction",
+    )
+
+
+def _add_weather_model_predictions(
+    frame: pd.DataFrame,
+    models: WeatherHourlyDemandModels,
+    rental_prediction_column: str,
+    return_prediction_column: str,
+) -> pd.DataFrame:
     _require_columns(
         frame,
-        {"station_id", "demand_at", *LAG_COLUMNS, *WEATHER_COLUMNS},
+        {"station_id", "demand_at", *LAG_COLUMNS, *models.weather_feature_columns},
     )
     features = _build_weather_features(
         frame,
@@ -296,12 +356,12 @@ def add_weather_model_predictions(
     )
 
     predicted = frame.copy()
-    predicted["weather_model_rental_prediction"] = np.clip(
+    predicted[rental_prediction_column] = np.clip(
         models.rental_model.predict(features),
         a_min=0,
         a_max=None,
     )
-    predicted["weather_model_return_prediction"] = np.clip(
+    predicted[return_prediction_column] = np.clip(
         models.return_model.predict(features),
         a_min=0,
         a_max=None,

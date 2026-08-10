@@ -28,13 +28,13 @@
 - 악화 대여소 7곳의 6월 수요 변화와 관측 날씨·공휴일 결합 진단
 - 악화 대여소 7곳의 날씨 없음·관측 날씨 모델 구간별 비교
 - 공식 2026년 상반기 공휴일 수요 비교와 공휴일 특성 모델 실험
-- 시간별 예보 날씨 테이블 계약 반영과 과거 발표판 적재 대기
+- 예측 시점 이전 발표판만 사용하는 6·12·24시간 예보 모델 비교와 6월 holdout 검증
 - 분석 결과를 저장할 `reports/` 폴더
-- 운영 기준 모델과 재검증 조건을 정리한 1차 모델 권고안
+- 운영 기준과 예보 날씨 후보의 채택 조건을 정리한 모델 권고안
 
 현재 기준 조회 테이블은 `mart.station_demand_5min`입니다. 이 테이블은 대여소별 5분 단위 대여·반납 건수를 제공하며, 과거 분석과 예측 학습에 사용합니다. 서울시 원본 데이터는 약 5일 지연되어 제공됩니다.
 
-지금까지의 데이터 품질, 수요 패턴, 불균형, 모델, 날씨와 공휴일 실험 결과는 [2026년 상반기 따릉이 수요 분석 리포트](reports/2026_h1_bike_demand_analysis.md)에 정리돼 있습니다. 현재 운영 비교 기준과 2차 검증 재개 조건은 [따릉이 수요 예측 1차 모델 권고안](reports/model_recommendation.md)을 확인합니다.
+지금까지의 데이터 품질, 수요 패턴, 불균형, 모델, 날씨와 공휴일 실험 결과는 [2026년 상반기 따릉이 수요 분석 리포트](reports/2026_h1_bike_demand_analysis.md)에 정리돼 있습니다. 현재 운영 비교 기준과 예보 날씨 모델의 채택 조건은 [따릉이 수요 예측 모델 권고안](reports/model_recommendation.md)을 확인합니다.
 
 ## 폴더 구조
 
@@ -60,7 +60,8 @@ bike-balance-analysis/
 │  ├─ 15_weekend_daytime_weighted_model_station_diagnostics.ipynb
 │  ├─ 16_worsened_station_demand_profile_drift.ipynb
 │  ├─ 17_worsened_station_weather_holiday_diagnostics.ipynb
-│  └─ 18_worsened_station_observed_weather_model_comparison.ipynb
+│  ├─ 18_worsened_station_observed_weather_model_comparison.ipynb
+│  └─ 19_forecast_weather_model_comparison.ipynb
 ├─ reports/
 │  ├─ assets/
 │  ├─ 2026_h1_bike_demand_analysis.md
@@ -130,6 +131,7 @@ jupyter lab
 16. `notebooks/16_worsened_station_demand_profile_drift.ipynb`
 17. `notebooks/17_worsened_station_weather_holiday_diagnostics.ipynb`
 18. `notebooks/18_worsened_station_observed_weather_model_comparison.ipynb`
+19. `notebooks/19_forecast_weather_model_comparison.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -167,18 +169,15 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 관측 날씨 영향 분석은 서울 전체 유효 대여소의 시간 수요를 사용합니다. 월·평일 여부·시간대별 평균을 100으로 둔 보정 수요 지수로 기온, 강수, 습도와 수요의 관계를 비교하며, 관계를 인과관계로 표현하지 않습니다.
 
-운영 예보 날씨는 `mart.seoul_weather_forecast_hourly`을 사용합니다. 같은 예보 대상 시각의 발표판을 모두 보존하며, 분석에서는 예측 시점 이전에 발표된 최신 예보만 선택합니다. 현재는 API 인증과 공식 과거 발표판 backfill 전이라 테이블이 비어 있으므로 예보 모델 비교를 실행하지 않습니다.
+운영 예보 날씨는 `mart.seoul_weather_forecast_hourly`을 사용합니다. 같은 예보 대상 시각의 발표판을 모두 보존하며, 분석에서는 예측 시점 이전에 발표된 최신 예보만 선택합니다. 6·12·24시간 후보를 3~5월로 비교한 결과 6시간 예측을 선택했고, 6월 holdout에서 통합 MAE가 2.956에서 2.777로 6.0% 줄었습니다. 21대 이상 고수요 MAE는 10.5% 줄고 200곳 중 196곳이 개선됐지만 평일 낮은 4.1% 악화됐습니다.
 
-## 1차 분석 완료
+## 2차 예보 모델 검증 완료
 
-현재 운영 비교 기준은 날씨 없는 기본 모델입니다. 피크 가중 모델은 후보 모델, 관측 날씨 모델은 회고적 상한선으로 유지합니다. 7월 데이터는 2026-08-05 기준 20일만 적재되어 64.5%이므로 독립 검증에 사용하지 않습니다. 자세한 결정 기준은 [1차 모델 권고안](reports/model_recommendation.md)에 정리했습니다.
+예보 날씨 과거 발표판 backfill을 확인하고 시점 안전한 조회 함수와 6월 독립 검증을 완료했습니다. 6시간 예보 모델은 대여·반납·고수요와 대부분의 대여소에서 날씨 없는 모델을 이겨 운영 후보로 승격합니다. 다만 한 계절의 holdout 결과만으로 바로 교체하지 않으며, 날씨 없는 모델은 비교 기준과 예보 누락 시 fallback으로 유지합니다. 자세한 결정 기준은 [모델 권고안](reports/model_recommendation.md)에 정리했습니다.
 
 ## 향후 분석 단계
 
-1. 7월 적재율이 충분해지면 6월에서 선택한 악화 대여소와 관측 날씨 모델 결과를 독립 검증 데이터로 재검증합니다.
-2. 과거 연도 데이터를 추가한 뒤 공휴일 유형과 날씨를 함께 사용하는 모델을 비교합니다.
-3. 주말 주간형 반복 고오차 대여소의 저녁 급증과 운영 변경 원인을 구분합니다.
-4. 예보 날씨 API 인증과 공식 과거 발표판 backfill 완료를 확인합니다.
-5. 예측 시점 이전의 최신 발표판만 선택하는 조회 함수를 구현합니다.
-6. 관측 날씨 모델과 예보 날씨 모델의 성능 차이를 확인합니다.
-7. 검증된 변수를 운영 예측 모델의 입력값으로 연결합니다.
+1. 7월 전체 또는 가을·겨울 데이터를 독립 검증 구간으로 추가해 6시간 예보 모델의 계절 안정성을 확인합니다.
+2. 운영 예측 코드에서 같은 as-of 예보 선택 규칙과 결측 처리를 재현합니다.
+3. 전체 MAE와 함께 평일 낮, 고수요, 대여소별 악화를 배포 안전 지표로 모니터링합니다.
+4. 준실시간 재고와 재배치 기록이 준비되면 수요 오차 감소가 실제 부족 시간 감소로 이어지는지 검증합니다.
