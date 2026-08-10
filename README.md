@@ -29,6 +29,7 @@
 - 악화 대여소 7곳의 날씨 없음·관측 날씨 모델 구간별 비교
 - 공식 2026년 상반기 공휴일 수요 비교와 공휴일 특성 모델 실험
 - 예측 시점 이전 발표판만 사용하는 6·12·24시간 예보 모델 비교와 6월 holdout 검증
+- 상위 200개 예보 모델의 서울 전체 대여소·수요 적용 범위 감사
 - 분석 결과를 저장할 `reports/` 폴더
 - 운영 기준과 예보 날씨 후보의 채택 조건을 정리한 모델 권고안
 
@@ -41,7 +42,8 @@
 ```text
 bike-balance-analysis/
 ├─ docs/
-│  └─ analysis_data_contract.md
+│  ├─ analysis_data_contract.md
+│  └─ forecast_model_operational_scope.md
 ├─ notebooks/
 │  ├─ 01_demand_data_quality.ipynb
 │  ├─ 02_demand_patterns.ipynb
@@ -61,7 +63,8 @@ bike-balance-analysis/
 │  ├─ 16_worsened_station_demand_profile_drift.ipynb
 │  ├─ 17_worsened_station_weather_holiday_diagnostics.ipynb
 │  ├─ 18_worsened_station_observed_weather_model_comparison.ipynb
-│  └─ 19_forecast_weather_model_comparison.ipynb
+│  ├─ 19_forecast_weather_model_comparison.ipynb
+│  └─ 20_forecast_model_station_coverage.ipynb
 ├─ reports/
 │  ├─ assets/
 │  ├─ 2026_h1_bike_demand_analysis.md
@@ -132,6 +135,7 @@ jupyter lab
 17. `notebooks/17_worsened_station_weather_holiday_diagnostics.ipynb`
 18. `notebooks/18_worsened_station_observed_weather_model_comparison.ipynb`
 19. `notebooks/19_forecast_weather_model_comparison.ipynb`
+20. `notebooks/20_forecast_model_station_coverage.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -171,13 +175,16 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 운영 예보 날씨는 `mart.seoul_weather_forecast_hourly`을 사용합니다. 같은 예보 대상 시각의 발표판을 모두 보존하며, 분석에서는 예측 시점 이전에 발표된 최신 예보만 선택합니다. 6·12·24시간 후보를 3~5월로 비교한 결과 6시간 예측을 선택했고, 6월 holdout에서 통합 MAE가 2.956에서 2.777로 6.0% 줄었습니다. 21대 이상 고수요 MAE는 10.5% 줄고 200곳 중 196곳이 개선됐지만 평일 낮은 4.1% 악화됐습니다.
 
-## 2차 예보 모델 검증 완료
+이 결과의 직접 적용 범위는 1~2월 활동량 상위 200개 대여소입니다. 이들은 3~6월 활성 대여소 2,808곳 중 일부이며 전체 수요의 24.0%를 담당했습니다. 따라서 현재 모델을 서울 전체 예측이라고 표현하지 않으며, 상세 범위는 [예보 수요 모델 운영 적용 범위](docs/forecast_model_operational_scope.md)를 따릅니다.
 
-예보 날씨 과거 발표판 backfill을 확인하고 시점 안전한 조회 함수와 6월 독립 검증을 완료했습니다. 6시간 예보 모델은 대여·반납·고수요와 대부분의 대여소에서 날씨 없는 모델을 이겨 운영 후보로 승격합니다. 다만 한 계절의 holdout 결과만으로 바로 교체하지 않으며, 날씨 없는 모델은 비교 기준과 예보 누락 시 fallback으로 유지합니다. 자세한 결정 기준은 [모델 권고안](reports/model_recommendation.md)에 정리했습니다.
+## 운영 적용 범위 감사 완료
+
+6시간 예보 모델의 성능 검증 뒤 대여소 범위를 확인했습니다. 모델은 상위 200곳에서 유효한 운영 후보지만 전체 수요 커버리지는 24.0%이므로 서울 전체 모델로 배포할 준비는 끝나지 않았습니다. 다음 분석은 station_id 범주 수 제한 없이 전체 대여소에 적용 가능한 수요 프로필 모델을 만드는 단계입니다.
 
 ## 향후 분석 단계
 
-1. 7월 전체 또는 가을·겨울 데이터를 독립 검증 구간으로 추가해 6시간 예보 모델의 계절 안정성을 확인합니다.
-2. 운영 예측 코드에서 같은 as-of 예보 선택 규칙과 결측 처리를 재현합니다.
-3. 전체 MAE와 함께 평일 낮, 고수요, 대여소별 악화를 배포 안전 지표로 모니터링합니다.
-4. 준실시간 재고와 재배치 기록이 준비되면 수요 오차 감소가 실제 부족 시간 감소로 이어지는지 검증합니다.
+1. 전체 대여소에 계산 가능한 7일 전 수요·최근 평균·요일·시간 프로필 피처를 설계합니다.
+2. 고활동·중활동·저활동·신규 대여소 집단별로 전체 대여소 모델을 검증합니다.
+3. 3~5월 후보 선택과 6월 holdout을 분리해 현재 fallback보다 나은지 확인합니다.
+4. 검증 통과 후 6시간 예보 as-of 규칙과 누락 fallback을 운영 파이프라인에 전달합니다.
+5. 7월 전체 또는 가을·겨울 데이터로 계절 안정성을 추가 검증합니다.

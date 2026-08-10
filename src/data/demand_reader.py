@@ -429,6 +429,47 @@ def read_station_hourly_imbalance(
     )
 
 
+def read_monthly_station_activity(
+    start_at: datetime,
+    end_at: datetime,
+) -> pd.DataFrame:
+    _validate_date_range(start_at, end_at)
+
+    query = text(
+        """
+        WITH complete_dates AS (
+            SELECT demand_at::DATE AS demand_date
+            FROM mart.station_demand_5min
+            WHERE demand_at >= :start_at
+              AND demand_at < :end_at
+            GROUP BY demand_at::DATE
+            HAVING COUNT(DISTINCT demand_at) = 288
+        )
+        SELECT
+            DATE_TRUNC('month', demand.demand_at)::DATE AS month_start,
+            demand.station_id,
+            COALESCE(MAX(demand.station_name), demand.station_id) AS station_name,
+            SUM(demand.rental_count)::BIGINT AS rental_count,
+            SUM(demand.return_count)::BIGINT AS return_count,
+            SUM(demand.rental_count + demand.return_count)::BIGINT
+                AS total_activity_count,
+            COUNT(DISTINCT demand.demand_at::DATE) AS observed_day_count
+        FROM mart.station_demand_5min AS demand
+        INNER JOIN complete_dates
+          ON demand.demand_at::DATE = complete_dates.demand_date
+        WHERE demand.demand_at >= :start_at
+          AND demand.demand_at < :end_at
+          AND BTRIM(demand.station_id) NOT IN ('', 'X')
+        GROUP BY DATE_TRUNC('month', demand.demand_at)::DATE, demand.station_id
+        ORDER BY month_start, total_activity_count DESC, demand.station_id
+        """
+    )
+    return _read_dataframe(
+        query,
+        {"start_at": start_at, "end_at": end_at},
+    )
+
+
 def read_top_station_activity(
     start_at: datetime,
     end_at: datetime,
