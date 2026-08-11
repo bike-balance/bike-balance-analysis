@@ -33,6 +33,7 @@
 - 7일 전 수요와 요일·시간 프로필을 사용하는 전체 대여소 기본 모델 검증
 - 전체 대여소 공통 6시간 예보 모델의 순차 검증과 저활동 대여소 안전성 평가
 - 시간당 대여·반납 수요 예측 serving 계약과 파이프라인·백엔드 인계 문서
+- 고정 10분 경계의 대여·반납 분해식과 재고 예측 기준선 검증
 - 분석 결과를 저장할 `reports/` 폴더
 - 운영 기준과 예보 날씨 후보의 채택 조건을 정리한 모델 권고안
 
@@ -50,6 +51,7 @@ bike-balance-analysis/
 │  ├─ all_station_profile_model.md
 │  ├─ all_station_forecast_model.md
 │  ├─ prediction_serving_contract.md
+│  ├─ ten_minute_inventory_forecast.md
 │  └─ handoffs/
 │     └─ pipeline_prediction_implementation_prompt.md
 ├─ notebooks/
@@ -74,7 +76,8 @@ bike-balance-analysis/
 │  ├─ 19_forecast_weather_model_comparison.ipynb
 │  ├─ 20_forecast_model_station_coverage.ipynb
 │  ├─ 21_all_station_profile_model.ipynb
-│  └─ 22_all_station_forecast_model.ipynb
+│  ├─ 22_all_station_forecast_model.ipynb
+│  └─ 23_ten_minute_inventory_forecast.ipynb
 ├─ reports/
 │  ├─ assets/
 │  ├─ 2026_h1_bike_demand_analysis.md
@@ -85,13 +88,18 @@ bike-balance-analysis/
 │  ├─ data/
 │  │  ├─ demand_reader.py
 │  │  ├─ postgres_reader.py
+│  │  ├─ ten_minute_inventory_reader.py
 │  │  └─ weather_reader.py
 │  ├─ features/
 │  │  └─ calendar.py
-│  └─ models/
-│     ├─ baseline.py
-│     ├─ hourly_demand_model.py
-│     └─ all_station_forecast_model.py
+│  ├─ models/
+│  │  ├─ baseline.py
+│  │  ├─ hourly_demand_model.py
+│  │  ├─ all_station_forecast_model.py
+│  │  └─ ten_minute_inventory_model.py
+│  └─ ten_minute_inventory_analysis.py
+├─ tests/
+│  └─ test_ten_minute_inventory_model.py
 ├─ .env.example
 ├─ .gitignore
 ├─ requirements.txt
@@ -149,6 +157,7 @@ jupyter lab
 20. `notebooks/20_forecast_model_station_coverage.ipynb`
 21. `notebooks/21_all_station_profile_model.ipynb`
 22. `notebooks/22_all_station_forecast_model.ipynb`
+23. `notebooks/23_ten_minute_inventory_forecast.ipynb`
 
 테이블과 컬럼 기준은 [분석 데이터 계약](docs/analysis_data_contract.md)을 확인합니다.
 
@@ -197,13 +206,15 @@ Walk-forward 검증은 2026년 1~2월에서 선택한 동일한 대여소 200곳
 
 운영 연동용 테이블, 시간 의미와 fallback 기준은 [시간당 대여소 수요 예측 serving 계약](docs/prediction_serving_contract.md)에 정리했습니다. 파이프라인 구현과 8월 3일 누락 복구가 완료됐습니다.
 
+10분 뒤 대여 가능 자전거 수는 `현재 재고 - 예상 대여 + 예상 반납` 구조로 검증합니다. 실제 대여·반납을 넣으면 다음 상태와 96.86%가 정확히 일치했지만, 단순 요일·시간 평균 모델은 현재값 유지 기준선보다 전체 MAE가 나빴습니다. 따라서 현재 운영 모델은 바꾸지 않으며, 상세 결과와 다음 모델 조건은 [10분 뒤 대여 가능 자전거 수 예측 검증](docs/ten_minute_inventory_forecast.md)을 따릅니다.
+
 ## 전체 대여소 예보 모델 검증 완료
 
 station_id 범주 수 제한 없이 전체 대여소를 다루는 모델까지 검증했습니다. 예보 날씨의 추가 신호는 확인됐지만 활동량 집단별 안전 기준을 통과하지 못했으므로, 분석 단계에서 무리하게 하나의 모델로 통합하지 않습니다.
 
 ## 향후 단계
 
-1. 확정한 v1 serving 계약을 데이터 파이프라인에 전달해 별도 prediction 테이블과 시간당 DAG를 구현합니다.
-2. 파이프라인 품질 검사와 실제 적재를 확인한 뒤 백엔드 DTO·조회 API를 연결합니다.
-3. 현재 상태 fallback과 수요 예측 unavailable 상태가 섞이지 않는지 통합 테스트합니다.
+1. 10분 대여·반납 건수를 각각 예측하는 학습 모델을 만들고 현재값 유지 기준선과 비교합니다.
+2. 전체 MAE, 재고 변동 구간 MAE, 저재고 재현율을 모두 통과한 후보만 파이프라인에 전달합니다.
+3. 채택 모델의 고정 10분 경계와 백엔드 조회 시각을 통합 테스트합니다.
 4. 7월 전체 또는 다른 계절에서 저활동 프로필·중고활동 예보 라우팅을 독립 검증합니다.
